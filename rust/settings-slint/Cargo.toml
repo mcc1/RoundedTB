@@ -1,0 +1,20 @@
+[package]
+name = "roundedtb-settings-slint"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+description = "Settings window for the Rust port of RoundedTB, built with Slint (trial alongside the egui one)"
+
+[dependencies]
+roundedtb = { path = ".." }
+# Slint is used under its GPLv3 licence, which matches this repository's.
+slint = "1.19"
+image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+
+[build-dependencies]
+slint-build = "1.19"
+
+[features]
+# Development only: with RTB_SCREENSHOT_TO=<file.png> set, save a picture of
+# the window shortly after it opens and exit.
+screenshot = ["dep:image"]

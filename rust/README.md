@@ -78,6 +78,7 @@ right now. Run it while the C# version is running to check both agree:
 | `src/verify.rs` | The `--verify` report. |
 | `src/i18n.rs` | Every user-visible string, per language. |
 | `settings/src/theme.rs` | Fonts, colours and spacing of the settings window. |
+| `settings-slint/` | The same settings window built with Slint (Fluent style), as a trial next to the egui one: `roundedtb-settings-slint.exe`. The tray menu still opens the egui one. |
 | `src/startup.rs` | The run-at-sign-in registry entry. |
 | `settings/src/ui.rs` | The settings window's contents (egui); drawn without a window in tests. |
 | `settings/src/main.rs` | The settings window: load, save on change, startup entry. |

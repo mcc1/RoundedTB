@@ -6,7 +6,7 @@ description = "Rust port of RoundedTB: rounded corners, margins and segments for
 license = "GPL-3.0-only"
 
 [workspace]
-members = ["settings"]
+members = ["settings", "settings-slint"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

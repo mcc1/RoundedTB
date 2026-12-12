@@ -1,0 +1,364 @@
+// The settings window. Holds no logic: every control is bound to a property,
+// and Rust is told when something was edited.
+
+import { Switch, Slider, SpinBox, ComboBox, Button, ScrollView, Palette } from "std-widgets.slint";
+
+// Text for the current language, filled in from roundedtb::i18n.
+export struct Tr {
+    window-title: string,
+    mode: string,
+    mode-simple: string,
+    mode-simple-hint: string,
+    mode-dynamic: string,
+    mode-dynamic-hint: string,
+    segments: string,
+    segment-tray: string,
+    segment-widgets: string,
+    segment-clock: string,
+    width: string,
+    shape: string,
+    corner-radius: string,
+    margins: string,
+    top: string,
+    bottom: string,
+    left: string,
+    right: string,
+    autohide: string,
+    timing: string,
+    hover-before-showing: string,
+    wait-before-hiding: string,
+    other: string,
+    fill-on-maximise: string,
+    fill-on-task-switch: string,
+    translucenttb: string,
+    run-at-startup: string,
+    language: string,
+    revert: string,
+    open-settings-file: string,
+    autosave-note: string,
+    load-error-title: string,
+    load-error-hint: string,
+}
+
+component SectionTitle inherits Text {
+    font-size: 14px;
+    font-weight: 600;
+    color: Palette.foreground;
+}
+
+component Card inherits Rectangle {
+    background: Palette.control-background;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Palette.border;
+    VerticalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 4px;
+        padding-bottom: 4px;
+        @children
+    }
+}
+
+component Divider inherits Rectangle {
+    height: 1px;
+    background: Palette.border;
+}
+
+// A settings row: label (and optional hint) on the left, controls on the right.
+component Row inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> hint;
+    in property <bool> enabled: true;
+    spacing: 10px;
+    VerticalLayout {
+        // The row is at least this tall, and taller when its controls need it.
+        min-height: root.hint == "" ? 48px : 56px;
+        alignment: center;
+        horizontal-stretch: 1;
+        Text {
+            text: root.label;
+            color: Palette.foreground;
+            opacity: root.enabled ? 1 : 0.5;
+            wrap: word-wrap;
+        }
+        if root.hint != "": Text {
+            text: root.hint;
+            font-size: 12px;
+            color: Palette.foreground;
+            opacity: 0.65;
+        }
+    }
+    @children
+}
+
+// Keeps a control at its own height in the middle of a row.
+component Mid inherits VerticalLayout {
+    alignment: center;
+    horizontal-stretch: 0;
+    @children
+}
+
+component Small inherits Text {
+    font-size: 12px;
+    color: Palette.foreground;
+    opacity: 0.65;
+    vertical-alignment: center;
+    horizontal-stretch: 0;
+}
+
+component Pill inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+    height: 32px;
+    border-radius: 16px;
+    horizontal-stretch: 0;
+    background: root.selected ? Palette.accent-background : touch.has-hover ? Palette.alternate-background : Palette.background;
+    border-width: 1px;
+    border-color: root.selected ? Palette.accent-background : Palette.border;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        Text {
+            text: root.text;
+            color: root.selected ? Palette.accent-foreground : Palette.foreground;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+component MarginBox inherits HorizontalLayout {
+    in property <string> label;
+    in-out property <int> value;
+    callback edited();
+    spacing: 6px;
+    Small { text: root.label; }
+    SpinBox {
+        minimum: -100;
+        maximum: 500;
+        value <=> root.value;
+        edited => { root.edited(); }
+    }
+}
+
+export component SettingsWindow inherits Window {
+    in property <Tr> t;
+    in property <[string]> autohide-modes;
+    in property <[string]> languages;
+    in property <[string]> segment-names;
+    in property <string> load-error;
+    in property <string> status;
+    in property <bool> status-is-error;
+    in property <string> config-path;
+    in property <bool> can-revert;
+
+    // Set by Rust only; the window asks to change them through callbacks.
+    in property <bool> is-dynamic;
+    in property <int> segment;
+
+    in-out property <bool> show-tray;
+    in-out property <bool> show-widgets;
+    in-out property <bool> show-clock;
+    in-out property <int> widgets-width;
+    in-out property <int> clock-width;
+    // The shape of whichever layout is being edited.
+    in-out property <float> radius;
+    in-out property <int> margin-top;
+    in-out property <int> margin-bottom;
+    in-out property <int> margin-left;
+    in-out property <int> margin-right;
+    in-out property <int> autohide;
+    in-out property <float> reveal-ms;
+    in-out property <float> hide-ms;
+    in-out property <bool> fill-on-maximise;
+    in-out property <bool> fill-on-task-switch;
+    in-out property <bool> translucenttb;
+    in-out property <bool> run-at-startup;
+    in-out property <int> language-index;
+
+    callback edited();
+    callback mode-picked(bool);
+    callback segment-picked(int);
+    callback revert();
+    callback open-file();
+
+    title: root.t.window-title;
+    preferred-width: 600px;
+    preferred-height: 880px;
+    min-width: 540px;
+    min-height: 360px;
+    default-font-family: "Segoe UI";
+    default-font-size: 14px;
+    background: Palette.alternate-background;
+
+    if root.load-error != "": VerticalLayout {
+        padding: 24px;
+        spacing: 10px;
+        alignment: start;
+        SectionTitle { text: root.t.load-error-title; font-size: 18px; }
+        Text { text: root.load-error; wrap: word-wrap; color: Palette.foreground; }
+        Text { text: root.t.load-error-hint; wrap: word-wrap; color: Palette.foreground; }
+        HorizontalLayout {
+            alignment: start;
+            Button { text: root.t.open-settings-file; clicked => { root.open-file(); } }
+        }
+    }
+
+    if root.load-error == "": ScrollView {
+        VerticalLayout {
+            padding-left: 20px;
+            padding-right: 20px;
+            padding-top: 14px;
+            padding-bottom: 14px;
+            spacing: 8px;
+            alignment: start;
+
+            SectionTitle { text: root.t.mode; }
+            Card {
+                Row {
+                    label: root.is-dynamic ? root.t.mode-dynamic : root.t.mode-simple;
+                    hint: root.is-dynamic ? root.t.mode-dynamic-hint : root.t.mode-simple-hint;
+                    Mid {
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Pill { text: root.t.mode-simple; selected: !root.is-dynamic; clicked => { root.mode-picked(false); } }
+                            Pill { text: root.t.mode-dynamic; selected: root.is-dynamic; clicked => { root.mode-picked(true); } }
+                        }
+                    }
+                }
+            }
+
+            if root.is-dynamic: SectionTitle { text: root.t.segments; }
+            if root.is-dynamic: Card {
+                Row {
+                    label: root.t.segment-tray;
+                    Mid { Switch { checked <=> root.show-tray; toggled => { root.edited(); } } }
+                }
+                Divider { }
+                Row {
+                    label: root.t.segment-widgets;
+                    Small { text: root.t.width; }
+                    Mid { SpinBox { enabled: root.show-widgets; minimum: 0; maximum: 1000; value <=> root.widgets-width; edited => { root.edited(); } } }
+                    Mid { Switch { checked <=> root.show-widgets; toggled => { root.edited(); } } }
+                }
+                Divider { }
+                Row {
+                    label: root.t.segment-clock;
+                    Small { text: root.t.width; }
+                    Mid { SpinBox { enabled: root.show-clock; minimum: 0; maximum: 1000; value <=> root.clock-width; edited => { root.edited(); } } }
+                    Mid { Switch { checked <=> root.show-clock; toggled => { root.edited(); } } }
+                }
+            }
+
+            SectionTitle { text: root.t.shape; }
+            Card {
+                if root.is-dynamic: HorizontalLayout {
+                    alignment: start;
+                    spacing: 6px;
+                    padding-top: 8px;
+                    padding-bottom: 8px;
+                    for name[index] in root.segment-names: Pill {
+                        text: name;
+                        selected: root.segment == index;
+                        clicked => { root.segment-picked(index); }
+                    }
+                }
+                if root.is-dynamic: Divider { }
+                Row {
+                    label: root.t.corner-radius;
+                    Small { text: round(root.radius) + " px"; }
+                    Mid { Slider { width: 200px; minimum: 0; maximum: 48; step: 1; value <=> root.radius; changed => { root.edited(); } } }
+                }
+                Divider { }
+                Row {
+                    label: root.t.margins;
+                    Mid {
+                        padding-top: 8px;
+                        padding-bottom: 8px;
+                        spacing: 6px;
+                        HorizontalLayout {
+                            spacing: 12px;
+                            MarginBox { label: root.t.top; value <=> root.margin-top; edited => { root.edited(); } }
+                            MarginBox { label: root.t.bottom; value <=> root.margin-bottom; edited => { root.edited(); } }
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            MarginBox { label: root.t.left; value <=> root.margin-left; edited => { root.edited(); } }
+                            MarginBox { label: root.t.right; value <=> root.margin-right; edited => { root.edited(); } }
+                        }
+                    }
+                }
+                Divider { }
+                Row {
+                    label: root.t.autohide;
+                    Mid { ComboBox { width: 230px; model: root.autohide-modes; current-index <=> root.autohide; selected => { root.edited(); } } }
+                }
+            }
+
+            SectionTitle { text: root.t.timing; }
+            Card {
+                Row {
+                    label: root.t.hover-before-showing;
+                    Small { text: round(root.reveal-ms) + " ms"; }
+                    Mid { Slider { width: 200px; minimum: 0; maximum: 2000; step: 50; value <=> root.reveal-ms; changed => { root.edited(); } } }
+                }
+                Divider { }
+                Row {
+                    label: root.t.wait-before-hiding;
+                    Small { text: round(root.hide-ms) + " ms"; }
+                    Mid { Slider { width: 200px; minimum: 0; maximum: 2000; step: 50; value <=> root.hide-ms; changed => { root.edited(); } } }
+                }
+            }
+
+            SectionTitle { text: root.t.other; }
+            Card {
+                Row {
+                    label: root.t.fill-on-maximise;
+                    Mid { Switch { checked <=> root.fill-on-maximise; toggled => { root.edited(); } } }
+                }
+                Divider { }
+                Row {
+                    label: root.t.fill-on-task-switch;
+                    enabled: root.fill-on-maximise;
+                    Mid { Switch { enabled: root.fill-on-maximise; checked <=> root.fill-on-task-switch; toggled => { root.edited(); } } }
+                }
+                Divider { }
+                Row {
+                    label: root.t.translucenttb;
+                    Mid { Switch { checked <=> root.translucenttb; toggled => { root.edited(); } } }
+                }
+                Divider { }
+                Row {
+                    label: root.t.run-at-startup;
+                    Mid { Switch { checked <=> root.run-at-startup; toggled => { root.edited(); } } }
+                }
+                Divider { }
+                Row {
+                    label: root.t.language;
+                    Mid { ComboBox { width: 230px; model: root.languages; current-index <=> root.language-index; selected => { root.edited(); } } }
+                }
+            }
+
+            HorizontalLayout {
+                padding-top: 6px;
+                spacing: 8px;
+                Button { text: root.t.revert; enabled: root.can-revert; clicked => { root.revert(); } }
+                Button { text: root.t.open-settings-file; clicked => { root.open-file(); } }
+                Rectangle { horizontal-stretch: 1; }
+                Text {
+                    text: root.status;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                    color: root.status-is-error ? #e84a4a : Palette.foreground;
+                    opacity: root.status-is-error ? 1 : 0.65;
+                }
+            }
+            Small { text: root.t.autosave-note; }
+            Small { text: root.config-path; overflow: elide; }
+        }
+    }
+}
