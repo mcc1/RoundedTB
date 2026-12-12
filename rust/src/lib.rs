@@ -1,0 +1,9 @@
+//! The parts of RoundedTB shared between the tray program (`roundedtb.exe`)
+//! and the settings window (`roundedtb-settings.exe`): the settings file and
+//! the pure region / autohide maths.
+
+pub mod autohide;
+pub mod config;
+pub mod geometry;
+pub mod settings;
+pub mod startup;

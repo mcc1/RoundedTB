@@ -145,6 +145,9 @@ impl Worker {
         if self.infrequent >= 10 {
             self.infrequent = 0;
             for tb in &mut self.taskbars {
+                if !(self.settings.is_dynamic && tb.dynamic.visible.app_list) {
+                    continue;
+                }
                 if let Some(xaml) = tb.app_list_xaml.as_mut() {
                     xaml.reload();
                 }
@@ -154,13 +157,13 @@ impl Worker {
                 self.settings.ttb_running = ttb;
                 self.publish_settings();
             }
-            // Saving the settings file is how settings are changed, so pick
-            // an edit up without being asked.
-            let modified = config::modified(&self.shared.config_path);
-            if modified != self.config_modified {
-                self.config_modified = modified;
-                self.shared.reload.store(true, Ordering::Relaxed);
-            }
+        }
+        // Saving the settings file is how settings are changed (by hand or by
+        // the settings window), so pick an edit up right away.
+        let modified = config::modified(&self.shared.config_path);
+        if modified != self.config_modified {
+            self.config_modified = modified;
+            self.shared.reload.store(true, Ordering::Relaxed);
         }
         if self.shared.reload.swap(false, Ordering::Relaxed) {
             self.reload_settings();
@@ -184,8 +187,6 @@ impl Worker {
         let settings = &self.settings;
         let now_ms = self.started.elapsed().as_millis() as u64;
         for (index, tb) in self.taskbars.iter_mut().enumerate() {
-            let new = tb.measure();
-
             if taskbar::should_be_filled(tb.hwnd, settings) {
                 if !tb.ignored {
                     taskbar::reset(tb.hwnd, settings);
@@ -214,6 +215,10 @@ impl Worker {
             }
 
             autohide_tick(tb, settings, now_ms);
+
+            // The app list only matters while it is a segment of the region:
+            // not in simple mode, and not while autohide has it hidden.
+            let new = tb.measure(settings.is_dynamic && tb.dynamic.visible.app_list);
 
             if geometry::refresh_required(&tb.m, &new, settings.is_dynamic) || tb.ignored {
                 // A measurement taken mid-layout is skipped; `ignored` stays

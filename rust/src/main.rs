@@ -6,11 +6,7 @@
 
 #![windows_subsystem = "windows"]
 
-mod autohide;
-mod config;
-mod geometry;
 mod log;
-mod settings;
 mod taskbar;
 mod tray;
 mod uia;
@@ -30,6 +26,7 @@ use windows::Win32::UI::HiDpi::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONWARNING, MB_OK};
 
+use roundedtb::{autohide, config, geometry, settings};
 use worker::Shared;
 
 const USAGE: &str = "\

@@ -31,6 +31,9 @@ const CMD_RELOAD: usize = 1;
 const CMD_OPEN_SETTINGS: usize = 2;
 const CMD_OPEN_LOG: usize = 3;
 const CMD_EXIT: usize = 4;
+const CMD_SETTINGS: usize = 5;
+
+const SETTINGS_EXE: &str = "roundedtb-settings.exe";
 
 static ICON_FILE: &[u8] = include_bytes!("../../RoundedTB/RoundedTB.ico");
 
@@ -121,6 +124,22 @@ fn open_in_notepad(path: &std::path::Path) {
     }
 }
 
+/// Opens the settings window, a separate program next to this one, so its
+/// GUI toolkit is only in memory while the window is open.
+fn open_settings_window(config: &std::path::Path) {
+    let exe = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join(SETTINGS_EXE)));
+    let Some(exe) = exe.filter(|p| p.exists()) else {
+        crate::warn!("{SETTINGS_EXE} not found next to this program; opening the file instead");
+        open_in_notepad(config);
+        return;
+    };
+    let started = std::process::Command::new(&exe).arg("--config").arg(config).spawn();
+    if let Err(e) = started {
+        crate::warn!("Could not start {}: {e}", exe.display());
+        open_in_notepad(config);
+    }
+}
+
 fn show_menu(hwnd: HWND, tray: &Tray) {
     unsafe {
         let Ok(menu) = CreatePopupMenu() else { return };
@@ -134,6 +153,7 @@ fn show_menu(hwnd: HWND, tray: &Tray) {
         };
         add(MF_STRING | MF_GRAYED, 0, &format!("RoundedTB (Rust) - {mode} mode"));
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+        add(MF_STRING, CMD_SETTINGS, "Settings...");
         add(MF_STRING, CMD_RELOAD, "Reload settings");
         add(MF_STRING, CMD_OPEN_SETTINGS, "Open settings file");
         add(MF_STRING, CMD_OPEN_LOG, "Open log");
@@ -156,6 +176,7 @@ fn show_menu(hwnd: HWND, tray: &Tray) {
         let _ = DestroyMenu(menu);
 
         match command.0 as usize {
+            CMD_SETTINGS => open_settings_window(&tray.shared.config_path),
             CMD_RELOAD => tray.shared.reload.store(true, Ordering::Relaxed),
             CMD_OPEN_SETTINGS => open_in_notepad(&tray.shared.config_path),
             CMD_OPEN_LOG => open_in_notepad(&crate::log::path()),

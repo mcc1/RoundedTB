@@ -64,11 +64,19 @@ impl Taskbar {
 
     /// Fresh rects for this taskbar. The app list comes from the XAML tree
     /// when that answers, else from the legacy window.
-    pub fn measure(&self) -> Measured {
-        let mut app_list = win::window_rect(self.app_list_hwnd);
-        if let Some(r) = self.app_list_xaml.as_ref().and_then(|x| x.rect()) {
-            if r.width() > 0 {
-                app_list = r;
+    ///
+    /// With `with_app_list` false the app list keeps its last measurement.
+    /// Measuring it is by far the most expensive thing the poll does, and
+    /// while the app list is not part of the region its position is not
+    /// needed.
+    pub fn measure(&self, with_app_list: bool) -> Measured {
+        let mut app_list = self.m.app_list;
+        if with_app_list {
+            app_list = win::window_rect(self.app_list_hwnd);
+            if let Some(r) = self.app_list_xaml.as_ref().and_then(|x| x.rect()) {
+                if r.width() > 0 {
+                    app_list = r;
+                }
             }
         }
         Measured {

@@ -135,7 +135,7 @@ pub fn report(config_path: &Path) -> (String, bool) {
 
     let mut all_match = true;
     for (index, tb) in taskbars.iter().enumerate() {
-        let m = tb.measure();
+        let m = tb.measure(true);
         let _ = writeln!(out);
         let _ = writeln!(
             out,
@@ -151,6 +151,19 @@ pub fn report(config_path: &Path) -> (String, bool) {
             rect_text(&m.app_list),
             if tb.app_list_xaml.as_ref().and_then(|x| x.rect()).is_some() { "UI Automation" } else { "legacy window" }
         );
+        if let Some(xaml) = tb.app_list_xaml.as_ref() {
+            // The poll does this up to 10x a second while the app list is shown.
+            let time = |f: &dyn Fn() -> Option<Rect>| {
+                let start = std::time::Instant::now();
+                let mut answer = None;
+                for _ in 0..50 {
+                    answer = f();
+                }
+                (answer, start.elapsed().as_secs_f64() * 1000.0 / 50.0)
+            };
+            let (_, ms) = time(&|| xaml.rect());
+            let _ = writeln!(out, "           one UI Automation measurement takes {ms:.1} ms");
+        }
         let _ = writeln!(out, "  tray     {}", rect_text(&m.tray));
         let _ = writeln!(out, "  guest    {}", rect_text(&m.guest));
 

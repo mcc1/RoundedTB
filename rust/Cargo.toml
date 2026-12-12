@@ -3,7 +3,10 @@ name = "roundedtb"
 version = "0.1.0"
 edition = "2021"
 description = "Rust port of RoundedTB: rounded corners, margins and segments for the Windows taskbar"
-license = "MIT"
+license = "GPL-3.0-only"
+
+[workspace]
+members = ["settings"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

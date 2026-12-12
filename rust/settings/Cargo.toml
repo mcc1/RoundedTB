@@ -1,0 +1,10 @@
+[package]
+name = "roundedtb-settings"
+version = "0.1.0"
+edition = "2021"
+description = "Settings window for the Rust port of RoundedTB"
+license = "GPL-3.0-only"
+
+[dependencies]
+roundedtb = { path = ".." }
+eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts"] }

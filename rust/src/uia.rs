@@ -65,7 +65,9 @@ impl AppListXaml {
         self.frame = find_frame(&self.uia, self.taskbar);
     }
 
-    /// Bounds of the app icons in screen coordinates.
+    /// Bounds of the app icons in screen coordinates. Takes about 10 ms: the
+    /// taskbar walks its XAML tree to answer. (Asking for the properties in
+    /// the same call with a cache request was measured and is no faster.)
     pub fn rect(&self) -> Option<Rect> {
         let frame = self.frame.as_ref()?;
         if !win::is_window(self.taskbar) {
@@ -73,10 +75,8 @@ impl AppListXaml {
         }
         unsafe {
             let children = frame.FindAll(TreeScope_Children, &self.uia.CreateTrueCondition().ok()?).ok()?;
-            let count = children.Length().ok()?;
-            let mut leftmost: Option<Rect> = None;
-            let mut right = i32::MIN;
-            for i in 0..count {
+            let mut bounds = Bounds::default();
+            for i in 0..children.Length().ok()? {
                 let child = children.GetElement(i).ok()?;
                 let id = child.CurrentAutomationId().map(|s| String::from_utf16_lossy(&s)).unwrap_or_default();
                 let class = child.CurrentClassName().map(|s| String::from_utf16_lossy(&s)).unwrap_or_default();
@@ -84,14 +84,34 @@ impl AppListXaml {
                     continue;
                 }
                 let r = child.CurrentBoundingRectangle().ok()?;
-                if leftmost.is_none_or(|l| r.left < l.left) {
-                    leftmost = Some(Rect::new(r.left, r.top, r.right, r.bottom));
-                }
-                right = right.max(r.right);
+                bounds.add(Rect::new(r.left, r.top, r.right, r.bottom));
             }
-            let l = leftmost?;
-            Some(Rect::new(l.left, l.top, right, l.bottom))
+            bounds.finish()
         }
+    }
+}
+
+/// Left, top and bottom come from the leftmost child, right from the
+/// rightmost, as in the C# version.
+#[derive(Default)]
+struct Bounds {
+    leftmost: Option<Rect>,
+    right: Option<i32>,
+}
+
+impl Bounds {
+    fn add(&mut self, r: Rect) {
+        if self.leftmost.is_none_or(|l| r.left < l.left) {
+            self.leftmost = Some(r);
+        }
+        if self.right.is_none_or(|right| right < r.right) {
+            self.right = Some(r.right);
+        }
+    }
+
+    fn finish(self) -> Option<Rect> {
+        let l = self.leftmost?;
+        Some(Rect::new(l.left, l.top, self.right?, l.bottom))
     }
 }
 
@@ -119,7 +139,8 @@ fn find_frame(uia: &IUIAutomation, taskbar: isize) -> Option<IUIAutomationElemen
 
 #[cfg(test)]
 mod tests {
-    use super::is_excluded;
+    use super::{is_excluded, Bounds};
+    use crate::geometry::Rect;
 
     #[test]
     fn start_search_and_app_icons_count_towards_the_app_list() {
@@ -135,5 +156,15 @@ mod tests {
         assert!(is_excluded("NotifyItemIcon", "SystemTray.NotifyIconView"));
         assert!(is_excluded("", "SystemTray.OmniButton"));
         assert!(is_excluded("ShowDesktopButton", ""));
+    }
+
+    #[test]
+    fn bounds_span_from_the_leftmost_to_the_rightmost_child() {
+        let mut b = Bounds::default();
+        b.add(Rect::new(2400, 1396, 2444, 1436));
+        b.add(Rect::new(2281, 1392, 2325, 1440));
+        b.add(Rect::new(2796, 1394, 2840, 1438));
+        assert_eq!(b.finish(), Some(Rect::new(2281, 1392, 2840, 1440)));
+        assert_eq!(Bounds::default().finish(), None);
     }
 }
