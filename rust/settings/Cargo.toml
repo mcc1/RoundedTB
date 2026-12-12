@@ -8,3 +8,8 @@ license = "GPL-3.0-only"
 [dependencies]
 roundedtb = { path = ".." }
 eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts"] }
+
+[features]
+# Development only: with EFRAME_SCREENSHOT_TO=<file.png> set, save a picture of
+# the window after a couple of frames and exit.
+screenshot = ["eframe/__screenshot"]

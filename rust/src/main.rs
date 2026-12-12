@@ -130,7 +130,7 @@ fn main() {
     }));
     let Some(_instance_lock) = win::acquire_instance_lock() else {
         info!("Another RoundedTB is already running; not starting");
-        message_box("RoundedTB is already running.\n\nExit the other one first (the C# and Rust versions share one lock so they never both shape the taskbar).");
+        message_box(roundedtb::i18n::Lang::system().strings().already_running);
         std::process::exit(3);
     };
 
@@ -139,7 +139,7 @@ fn main() {
         Ok(settings) => settings,
         Err(e) => {
             warn!("Cannot read settings: {e}");
-            message_box(&format!("Cannot read the settings file.\n\n{e}"));
+            message_box(&format!("{}\n\n{e}", roundedtb::i18n::Lang::system().strings().cannot_read_settings));
             std::process::exit(4);
         }
     };

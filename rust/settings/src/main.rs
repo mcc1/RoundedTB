@@ -7,11 +7,13 @@
 
 #![windows_subsystem = "windows"]
 
+mod theme;
 mod ui;
 
 use std::path::PathBuf;
 
 use eframe::egui;
+use roundedtb::i18n::Lang;
 use roundedtb::settings::Settings;
 use roundedtb::{config, startup};
 
@@ -24,6 +26,8 @@ struct App {
     /// The settings file could not be read; show why and edit nothing, so a
     /// file with a typo in it is never overwritten.
     load_error: Option<String>,
+    /// The language the window title was last set in.
+    title_lang: Lang,
 }
 
 impl App {
@@ -34,6 +38,7 @@ impl App {
             Err(e) => (Settings::defaults(true), Some(e)),
         };
         Self {
+            title_lang: Lang::resolve(&settings.language),
             state: ui::State::new(settings.clone(), config_path.display().to_string(), startup_on),
             config_path,
             saved: settings,
@@ -51,9 +56,9 @@ impl App {
             match config::save(&self.config_path, &self.state.settings) {
                 Ok(()) => {
                     self.saved = self.state.settings.clone();
-                    self.state.status = "Saved".into();
+                    self.state.status = ui::Status::Saved;
                 }
-                Err(e) => self.state.status = format!("Not saved: {e}"),
+                Err(e) => self.state.status = ui::Status::Failed(e),
             }
         }
 
@@ -65,7 +70,7 @@ impl App {
                         &self.config_path,
                         &config::default_path(),
                     )),
-                    None => Err("roundedtb.exe is not next to this program".into()),
+                    None => Err(self.state.lang().strings().core_exe_missing.into()),
                 }
             } else {
                 startup::disable()
@@ -73,7 +78,7 @@ impl App {
             match result {
                 Ok(()) => self.startup_applied = self.state.run_at_startup,
                 Err(e) => {
-                    self.state.status = e;
+                    self.state.status = ui::Status::Failed(e);
                     self.state.run_at_startup = self.startup_applied;
                 }
             }
@@ -87,12 +92,21 @@ impl App {
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        egui::CentralPanel::default().show(ui, |ui| {
+        let lang = self.state.lang();
+        if lang != self.title_lang {
+            self.title_lang = lang;
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Title(lang.strings().window_title.into()));
+        }
+        let panel = egui::Frame::new()
+            .fill(theme::palette(ui.visuals().dark_mode).window)
+            .inner_margin(egui::Margin::symmetric(20, 12));
+        egui::CentralPanel::default().frame(panel).show(ui, |ui| {
             if let Some(error) = &self.load_error {
-                ui.heading("The settings file cannot be read");
+                let t = lang.strings();
+                ui.heading(t.load_error_title);
                 ui.label(error);
-                ui.label("Fix or delete the file, then open this window again. Nothing has been changed.");
-                if ui.button("Open settings file").clicked() {
+                ui.label(t.load_error_hint);
+                if ui.button(t.open_settings_file).clicked() {
                     let _ = std::process::Command::new("notepad.exe").arg(&self.config_path).spawn();
                 }
                 return;
@@ -118,13 +132,19 @@ fn main() -> eframe::Result {
 
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([470.0, 640.0])
-            .with_min_inner_size([420.0, 300.0]),
+            .with_inner_size([560.0, 860.0])
+            .with_min_inner_size([520.0, 360.0]),
         ..Default::default()
     };
     eframe::run_native(
         "RoundedTB settings",
         options,
-        Box::new(move |_cc| Ok(Box::new(App::new(config_path)))),
+        Box::new(move |cc| {
+            theme::apply(&cc.egui_ctx);
+            let app = App::new(config_path);
+            cc.egui_ctx
+                .send_viewport_cmd(egui::ViewportCommand::Title(app.title_lang.strings().window_title.into()));
+            Ok(Box::new(app))
+        }),
     )
 }

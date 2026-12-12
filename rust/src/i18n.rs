@@ -1,0 +1,280 @@
+//! User-visible text in every supported language. Adding a language means
+//! adding a `Lang` variant and one more `Strings` value; the compiler then
+//! points at anything that is missing.
+
+use windows::Win32::Globalization::GetUserDefaultUILanguage;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lang {
+    En,
+    ZhTw,
+}
+
+impl Lang {
+    pub const ALL: [Lang; 2] = [Lang::En, Lang::ZhTw];
+
+    /// The value stored in the settings file's `Language` key.
+    pub fn code(self) -> &'static str {
+        match self {
+            Lang::En => "en",
+            Lang::ZhTw => "zh-TW",
+        }
+    }
+
+    /// The language's own name, for the language picker.
+    pub fn name(self) -> &'static str {
+        match self {
+            Lang::En => "English",
+            Lang::ZhTw => "繁體中文",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<Lang> {
+        Lang::ALL.into_iter().find(|l| l.code().eq_ignore_ascii_case(code.trim()))
+    }
+
+    /// Maps a Windows language id to a supported language. Traditional
+    /// Chinese locales (Taiwan, Hong Kong, Macau) get zh-TW; everything else
+    /// English.
+    pub fn from_langid(langid: u16) -> Lang {
+        match langid {
+            0x0404 | 0x0C04 | 0x1404 => Lang::ZhTw,
+            _ => Lang::En,
+        }
+    }
+
+    pub fn system() -> Lang {
+        Lang::from_langid(unsafe { GetUserDefaultUILanguage() })
+    }
+
+    /// The language to use for a `Language` setting: the one it names, or
+    /// the Windows display language when it is empty or unknown.
+    pub fn resolve(setting: &str) -> Lang {
+        Lang::from_code(setting).unwrap_or_else(Lang::system)
+    }
+
+    pub fn strings(self) -> &'static Strings {
+        match self {
+            Lang::En => &EN,
+            Lang::ZhTw => &ZH_TW,
+        }
+    }
+}
+
+pub struct Strings {
+    // Settings window
+    pub window_title: &'static str,
+    pub mode: &'static str,
+    pub mode_simple: &'static str,
+    pub mode_simple_hint: &'static str,
+    pub mode_dynamic: &'static str,
+    pub mode_dynamic_hint: &'static str,
+    pub segments: &'static str,
+    pub segment_tray: &'static str,
+    pub segment_widgets: &'static str,
+    pub segment_clock: &'static str,
+    pub width: &'static str,
+    pub shape: &'static str,
+    pub taskbar: &'static str,
+    pub app_list: &'static str,
+    pub tray: &'static str,
+    pub widgets: &'static str,
+    pub clock: &'static str,
+    pub corner_radius: &'static str,
+    pub margins: &'static str,
+    pub top: &'static str,
+    pub bottom: &'static str,
+    pub left: &'static str,
+    pub right: &'static str,
+    pub autohide: &'static str,
+    pub autohide_modes: [&'static str; 3],
+    pub timing: &'static str,
+    pub hover_before_showing: &'static str,
+    pub wait_before_hiding: &'static str,
+    pub other: &'static str,
+    pub fill_on_maximise: &'static str,
+    pub fill_on_task_switch: &'static str,
+    pub translucenttb: &'static str,
+    pub run_at_startup: &'static str,
+    pub language: &'static str,
+    pub language_auto: &'static str,
+    pub revert: &'static str,
+    pub open_settings_file: &'static str,
+    pub autosave_note: &'static str,
+    pub saved: &'static str,
+    pub not_saved: &'static str,
+    pub load_error_title: &'static str,
+    pub load_error_hint: &'static str,
+    pub core_exe_missing: &'static str,
+    // Tray menu
+    pub tray_simple_mode: &'static str,
+    pub tray_dynamic_mode: &'static str,
+    pub tray_settings: &'static str,
+    pub tray_reload: &'static str,
+    pub tray_open_log: &'static str,
+    pub tray_exit: &'static str,
+    pub already_running: &'static str,
+    pub cannot_read_settings: &'static str,
+}
+
+pub static EN: Strings = Strings {
+    window_title: "RoundedTB settings",
+    mode: "Mode",
+    mode_simple: "Simple",
+    mode_simple_hint: "The whole taskbar as one rounded piece",
+    mode_dynamic: "Dynamic",
+    mode_dynamic_hint: "Separate rounded segments",
+    segments: "Segments",
+    segment_tray: "Tray",
+    segment_widgets: "Widgets",
+    segment_clock: "Clock on secondary taskbars",
+    width: "Width",
+    shape: "Shape",
+    taskbar: "Taskbar",
+    app_list: "App list",
+    tray: "Tray",
+    widgets: "Widgets",
+    clock: "Clock",
+    corner_radius: "Corner radius",
+    margins: "Margins",
+    top: "Top",
+    bottom: "Bottom",
+    left: "Left",
+    right: "Right",
+    autohide: "Autohide",
+    autohide_modes: ["Always show", "Hide, show on hover", "Show on desktop"],
+    timing: "Autohide timing",
+    hover_before_showing: "Hover before showing",
+    wait_before_hiding: "Wait before hiding",
+    other: "Other",
+    fill_on_maximise: "Full taskbar while a window is maximised",
+    fill_on_task_switch: "Also while Alt+Tab / Win+Tab is open",
+    translucenttb: "TranslucentTB integration",
+    run_at_startup: "Run when I sign in",
+    language: "Language",
+    language_auto: "Same as Windows",
+    revert: "Undo all changes",
+    open_settings_file: "Open settings file",
+    autosave_note: "Changes are saved and applied as you make them.",
+    saved: "Saved",
+    not_saved: "Not saved",
+    load_error_title: "The settings file cannot be read",
+    load_error_hint: "Fix or delete the file, then open this window again. Nothing has been changed.",
+    core_exe_missing: "roundedtb.exe is not next to this program",
+    tray_simple_mode: "simple mode",
+    tray_dynamic_mode: "dynamic mode",
+    tray_settings: "Settings...",
+    tray_reload: "Reload settings",
+    tray_open_log: "Open log",
+    tray_exit: "Exit",
+    already_running: "RoundedTB is already running.\n\nExit the other one first (the C# and Rust versions share one lock so they never both shape the taskbar).",
+    cannot_read_settings: "Cannot read the settings file.",
+};
+
+pub static ZH_TW: Strings = Strings {
+    window_title: "RoundedTB 設定",
+    mode: "模式",
+    mode_simple: "簡單",
+    mode_simple_hint: "整條工作列是一個圓角區塊",
+    mode_dynamic: "動態",
+    mode_dynamic_hint: "分成數個圓角區段",
+    segments: "區段",
+    segment_tray: "系統匣",
+    segment_widgets: "小工具",
+    segment_clock: "副螢幕工作列的時鐘",
+    width: "寬度",
+    shape: "外觀",
+    taskbar: "工作列",
+    app_list: "應用程式",
+    tray: "系統匣",
+    widgets: "小工具",
+    clock: "時鐘",
+    corner_radius: "圓角半徑",
+    margins: "邊距",
+    top: "上",
+    bottom: "下",
+    left: "左",
+    right: "右",
+    autohide: "自動隱藏",
+    autohide_modes: ["一律顯示", "隱藏, 滑鼠移入時顯示", "在桌面時顯示"],
+    timing: "自動隱藏時間",
+    hover_before_showing: "停留多久後顯示",
+    wait_before_hiding: "離開多久後隱藏",
+    other: "其他",
+    fill_on_maximise: "有視窗最大化時顯示完整工作列",
+    fill_on_task_switch: "Alt+Tab / Win+Tab 開啟時也是",
+    translucenttb: "TranslucentTB 整合",
+    run_at_startup: "登入時自動執行",
+    language: "語言",
+    language_auto: "與 Windows 相同",
+    revert: "復原所有變更",
+    open_settings_file: "開啟設定檔",
+    autosave_note: "變更會立即儲存並套用.",
+    saved: "已儲存",
+    not_saved: "未儲存",
+    load_error_title: "無法讀取設定檔",
+    load_error_hint: "請修正或刪除該檔案後重新開啟此視窗. 目前沒有變更任何東西.",
+    core_exe_missing: "找不到同一資料夾內的 roundedtb.exe",
+    tray_simple_mode: "簡單模式",
+    tray_dynamic_mode: "動態模式",
+    tray_settings: "設定...",
+    tray_reload: "重新載入設定",
+    tray_open_log: "開啟記錄檔",
+    tray_exit: "結束",
+    already_running: "RoundedTB 已在執行中.\n\n請先結束另一個 (C# 版與 Rust 版共用同一把鎖, 不會同時調整工作列).",
+    cannot_read_settings: "無法讀取設定檔.",
+};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn codes_round_trip() {
+        for lang in Lang::ALL {
+            assert_eq!(Lang::from_code(lang.code()), Some(lang));
+        }
+        assert_eq!(Lang::from_code("ZH-tw "), Some(Lang::ZhTw));
+        assert_eq!(Lang::from_code(""), None);
+        assert_eq!(Lang::from_code("fr"), None);
+    }
+
+    #[test]
+    fn traditional_chinese_windows_gets_zh_tw() {
+        assert_eq!(Lang::from_langid(0x0404), Lang::ZhTw);
+        assert_eq!(Lang::from_langid(0x0C04), Lang::ZhTw);
+        assert_eq!(Lang::from_langid(0x0409), Lang::En);
+        assert_eq!(Lang::from_langid(0x0804), Lang::En);
+    }
+
+    #[test]
+    fn an_explicit_setting_wins_over_the_system_language() {
+        assert_eq!(Lang::resolve("en"), Lang::En);
+        assert_eq!(Lang::resolve("zh-TW"), Lang::ZhTw);
+        assert_eq!(Lang::resolve("nonsense"), Lang::system());
+    }
+
+    #[test]
+    fn chinese_text_uses_half_width_punctuation() {
+        let s = &ZH_TW;
+        let all = [
+            s.window_title, s.mode_simple_hint, s.mode_dynamic_hint, s.autosave_note,
+            s.load_error_hint, s.already_running, s.cannot_read_settings, s.fill_on_maximise,
+            s.autohide_modes[1], s.core_exe_missing,
+        ];
+        for text in all {
+            assert!(!text.contains(['，', '。', '：', '；', '（', '）', '「', '」']), "{text}");
+        }
+    }
+
+    #[test]
+    fn no_string_is_left_empty() {
+        for lang in Lang::ALL {
+            let s = lang.strings();
+            for text in [s.window_title, s.mode, s.shape, s.revert, s.tray_exit, s.language_auto, s.saved] {
+                assert!(!text.is_empty());
+            }
+            assert!(s.autohide_modes.iter().all(|m| !m.is_empty()));
+        }
+    }
+}

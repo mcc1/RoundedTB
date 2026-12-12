@@ -5,8 +5,8 @@ version in `../RoundedTB` (rounded corners, margins and separate segments for
 the Windows taskbar) as one small exe with no settings window.
 
 Status: the tray program has run on a real desktop (main taskbar, dynamic
-mode). The settings window is built and unit-tested but has not been opened
-by a person yet. Tracking issue: mcc1/RoundedTB#15.
+mode). The settings window has been opened and used once; its current look has
+only been checked from screenshots. Tracking issue: mcc1/RoundedTB#15.
 
 ## Build
 
@@ -39,6 +39,13 @@ roundedtb.exe --verify [--config <path>]   read-only report, changes nothing
   things, and the tray program applies the new file within 0.1 s. It also
   has "Run RoundedTB when I sign in" (a `RoundedTBRust` value under the
   current user's `Run` registry key).
+- The tray menu and the settings window come in English and Traditional
+  Chinese. They follow the Windows display language unless the settings
+  window's Language box (the `Language` key: `en`, `zh-TW`, or absent) says
+  otherwise. All text lives in `src/i18n.rs`; a new language is one more
+  `Strings` value there.
+- The settings window follows the system's light / dark setting and uses
+  Segoe UI and Microsoft JhengHei from the Windows fonts folder.
 - Editing the file by hand works the same way. A file that does not parse
   is ignored and the previous settings stay.
 - Start it from Explorer or a shortcut, not from a terminal you are going to
@@ -69,6 +76,8 @@ right now. Run it while the C# version is running to check both agree:
 | `src/worker.rs` | The 0.1 s poll loop. |
 | `src/tray.rs` | Tray icon and menu. |
 | `src/verify.rs` | The `--verify` report. |
+| `src/i18n.rs` | Every user-visible string, per language. |
+| `settings/src/theme.rs` | Fonts, colours and spacing of the settings window. |
 | `src/startup.rs` | The run-at-sign-in registry entry. |
 | `settings/src/ui.rs` | The settings window's contents (egui); drawn without a window in tests. |
 | `settings/src/main.rs` | The settings window: load, save on change, startup entry. |

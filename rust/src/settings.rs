@@ -68,6 +68,10 @@ pub struct Settings {
     pub auto_hide: i32,
     pub hover_reveal_delay_ms: i32,
     pub hover_hide_delay_ms: i32,
+    /// Interface language ("en", "zh-TW"). Empty = same as Windows. Not a
+    /// key the C# version knows; it ignores it when reading.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub language: String,
 
     /// Runtime only: TranslucentTB is currently running.
     #[serde(skip)]
@@ -111,6 +115,7 @@ impl Settings {
             auto_hide: 0,
             hover_reveal_delay_ms: 1000,
             hover_hide_delay_ms: 0,
+            language: String::new(),
             ttb_running: false,
         }
     }
@@ -236,6 +241,15 @@ mod tests {
         assert!(!s.any_autohide());
         s.dynamic_widgets_layout.auto_hide = 2;
         assert!(s.any_autohide());
+    }
+
+    #[test]
+    fn language_is_only_written_when_chosen() {
+        let mut s = Settings::defaults(true);
+        assert!(!s.to_json().contains("Language"));
+        s.language = "zh-TW".into();
+        assert!(s.to_json().contains("\"Language\": \"zh-TW\""));
+        assert_eq!(Settings::from_json(&s.to_json()).unwrap().language, "zh-TW");
     }
 
     #[test]

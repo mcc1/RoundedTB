@@ -147,18 +147,19 @@ fn show_menu(hwnd: HWND, tray: &Tray) {
             let text = wide(text);
             let _ = AppendMenuW(menu, flags, id, PCWSTR(text.as_ptr()));
         };
-        let mode = {
+        let (t, mode) = {
             let settings = tray.shared.settings.lock().unwrap_or_else(|e| e.into_inner());
-            if settings.is_dynamic { "dynamic" } else { "simple" }
+            let t = roundedtb::i18n::Lang::resolve(&settings.language).strings();
+            (t, if settings.is_dynamic { t.tray_dynamic_mode } else { t.tray_simple_mode })
         };
-        add(MF_STRING | MF_GRAYED, 0, &format!("RoundedTB (Rust) - {mode} mode"));
+        add(MF_STRING | MF_GRAYED, 0, &format!("RoundedTB (Rust) - {mode}"));
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-        add(MF_STRING, CMD_SETTINGS, "Settings...");
-        add(MF_STRING, CMD_RELOAD, "Reload settings");
-        add(MF_STRING, CMD_OPEN_SETTINGS, "Open settings file");
-        add(MF_STRING, CMD_OPEN_LOG, "Open log");
+        add(MF_STRING, CMD_SETTINGS, t.tray_settings);
+        add(MF_STRING, CMD_RELOAD, t.tray_reload);
+        add(MF_STRING, CMD_OPEN_SETTINGS, t.open_settings_file);
+        add(MF_STRING, CMD_OPEN_LOG, t.tray_open_log);
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-        add(MF_STRING, CMD_EXIT, "Exit");
+        add(MF_STRING, CMD_EXIT, t.tray_exit);
 
         let mut cursor = POINT::default();
         let _ = GetCursorPos(&mut cursor);
