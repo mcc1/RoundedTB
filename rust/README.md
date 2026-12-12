@@ -1,8 +1,8 @@
-# RoundedTB, Rust port
+# RoundedTB, Rust version
 
-A rewrite of RoundedTB's core in Rust. It does the same job as the C# / WPF
-version in `../RoundedTB` (rounded corners, margins and separate segments for
-the Windows taskbar) as one small exe with no settings window.
+RoundedTB written in Rust: rounded corners, margins and separate segments for
+the Windows taskbar, as a small tray program plus a settings window. It
+replaced the C# / WPF version, which is kept on the `csharp-backup` branch.
 
 Status: the tray program has run on a real desktop (main taskbar, dynamic
 mode). The settings window (Slint) was chosen by the owner over an egui version;
@@ -18,8 +18,8 @@ cargo test --workspace
 
 This builds `target\release\roundedtb.exe` (the tray program, about 0.5 MB)
 and `target\release\roundedtb-settings.exe` (the settings window, about 11 MB).
-Keep the two next to each other. The C# project and `RoundedTB.sln`
-are untouched; both build side by side.
+Keep the two next to each other. `.github\scripts\Build-Package.ps1` packs
+them into the MSIX bundle (see `../packaging`).
 
 ## Use
 
@@ -28,17 +28,19 @@ roundedtb.exe [--config <path>]            run in the tray
 roundedtb.exe --verify [--config <path>]   read-only report, changes nothing
 ```
 
-- Settings are read from `%LOCALAPPDATA%\rtb.json`, the same file and format
-  the unpackaged C# version uses. The MSIX-installed C# version keeps its own
-  copy under `%LOCALAPPDATA%\Packages\<package>\RoamingState\rtb.json`; point
-  `--config` at it to use those settings.
+- Settings are read from `%LOCALAPPDATA%\rtb.json`, or, when installed from
+  the MSIX package, from
+  `%LOCALAPPDATA%\Packages\<package>\RoamingState\rtb.json`. Both are where
+  the C# version kept the file, in the same format, so settings carry over.
+  `--config` overrides the location.
 - Tray icon menu: Settings..., Reload settings, Open settings file, Open
   log, Exit. Exit puts the taskbar back the way Explorer made it.
 - "Settings..." opens `roundedtb-settings.exe`, a separate program so the
   tray program stays small. It writes the settings file as you change
   things, and the tray program applies the new file within 0.1 s. It also
-  has "Run RoundedTB when I sign in" (a `RoundedTBRust` value under the
-  current user's `Run` registry key).
+  has "Run when I sign in": the package's startup task when installed from
+  the MSIX package, otherwise a `RoundedTBRust` value under the current
+  user's `Run` registry key.
 - The tray menu and the settings window come in English and Traditional
   Chinese. They follow the Windows display language unless the settings
   window's Language box (the `Language` key: `en`, `zh-TW`, or absent) says
@@ -85,7 +87,7 @@ right now. Run it while the C# version is running to check both agree:
 ## Differences from the C# version
 
 - The settings window is a separate program and saves as you go (no Apply
-  button). No MSIX package, no hotkey. `ShowSegmentsOnHover` is read but not acted on (per-segment
+  button). No hotkey, no split mode for Windows 10. `ShowSegmentsOnHover` is read but not acted on (per-segment
   autohide replaced it).
 - A newly found taskbar (startup, Explorer restart, monitor added) always gets
   its region on the next poll. The C# version relies on a rect change for

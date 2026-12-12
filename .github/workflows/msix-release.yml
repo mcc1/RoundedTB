@@ -5,10 +5,6 @@ on:
     types: [published]
   workflow_dispatch:
     inputs:
-      release_build:
-        description: 'Build with RTB_RELEASE=true (official icon + branding). Auto-true on release events.'
-        type: boolean
-        default: true
       tag:
         description: 'Version to stamp, e.g. v2.1.0 (v2.1.0 or later). Leave empty to build with the version already in the repo.'
         type: string
@@ -17,14 +13,9 @@ on:
 permissions:
   contents: write
 
-# Resolved once and reused everywhere so the wapproj, the explicit portable
-# build, and the path-detection in the staging step all agree. Release events
-# always force it on; workflow_dispatch lets the operator pick (default true
-# so manual backfills match what releases ship).
 env:
-  RTB_RELEASE: ${{ github.event_name == 'release' || inputs.release_build == true }}
   # The release tag drives the version: Set-ReleaseVersion.ps1 stamps it into
-  # the manifest and About window, so releases need no version-bump commit.
+  # the manifest and the Cargo packages, so releases need no version-bump commit.
   RTB_TAG: ${{ github.event.release.tag_name || inputs.tag }}
 
 jobs:
@@ -35,21 +26,25 @@ jobs:
     - name: Checkout
       uses: actions/checkout@v6
 
-    - name: Setup MSBuild
-      uses: microsoft/setup-msbuild@v3
-
-    - name: Setup .NET 10
-      uses: actions/setup-dotnet@v5
+    - name: Cache Rust build
+      uses: Swatinem/rust-cache@v2
       with:
-        dotnet-version: '10.0.x'
+        workspaces: rust
 
     - name: Stamp version from tag
       if: env.RTB_TAG != ''
       shell: pwsh
       run: .github\scripts\Set-ReleaseVersion.ps1 -Tag $env:RTB_TAG
 
-    - name: Restore
-      run: msbuild RoundedTB.sln /t:Restore /p:Configuration=Release /p:Platform=x64 /p:TargetPlatformVersion=10.0.26100.0 /p:RTB_RELEASE=${{ env.RTB_RELEASE }}
+    # Not --locked: stamping the version changes Cargo.toml, so Cargo.lock's
+    # entries for the two packages are rewritten here.
+    - name: Test
+      working-directory: rust
+      run: cargo test --workspace
+
+    - name: Build
+      working-directory: rust
+      run: cargo build --release --workspace
 
     # Secrets reach the scripts through env rather than ${{ }} splicing, so
     # they are never pasted into the generated script text.
@@ -62,43 +57,17 @@ jobs:
         [IO.File]::WriteAllBytes("RoundedTB.pfx", $pfxBytes)
 
     - name: Build MSIX bundle
+      id: find-msix
       shell: pwsh
       env:
         PFX_PASSWORD: ${{ secrets.PFX_PASSWORD }}
       run: |
-        msbuild PackagingProject\RoundedTB.Package.wapproj `
-          /p:Configuration=Release `
-          /p:Platform=x64 `
-          /p:AppxBundle=Always `
-          /p:AppxBundlePlatforms=x64 `
-          /p:UapAppxPackageBuildMode=SideloadOnly `
-          /p:AppxPackageSigningEnabled=True `
-          /p:TargetPlatformVersion=10.0.26100.0 `
-          /p:RTB_RELEASE=${{ env.RTB_RELEASE }} `
-          /p:PackageCertificateKeyFile="$((Resolve-Path RoundedTB.pfx).Path)" `
-          /p:PackageCertificatePassword="$env:PFX_PASSWORD"
-
-    # The wapproj packaging path leaves three copies of the payload in
-    # RoundedTB\bin\<config>\<tfm>\: the AnyCPU root output, plus per-RID
-    # win-x64\ and win-x64\msixpublish\ subfolders for MSIX consumption.
-    # Zipping the whole folder ballooned v0.4.1's portable archive to 186 MB
-    # against an expected ~16 MB. Use dotnet publish into its own clean output
-    # directory so we get only the deployable subset (no msixpublish leftover,
-    # no per-RID runtime spread). It's still incremental against the wapproj
-    # build because the project compile result is cached.
-    - name: Build portable RoundedTB
-      run: dotnet publish RoundedTB\RoundedTB.csproj -c Release -p:RTB_RELEASE=${{ env.RTB_RELEASE }} -o RoundedTB\bin\portable
-
-    - name: Locate output bundle
-      id: find-msix
-      shell: pwsh
-      run: |
-        $bundle = Get-ChildItem -Path PackagingProject\AppPackages -Recurse -Filter "*.msixbundle" | Select-Object -First 1
-        if (-not $bundle) { $bundle = Get-ChildItem -Path PackagingProject\AppPackages -Recurse -Filter "*.appxbundle" | Select-Object -First 1 }
+        $out = Join-Path $env:RUNNER_TEMP "package"
+        .github\scripts\Build-Package.ps1 -OutDir $out -PfxPath (Resolve-Path RoundedTB.pfx).Path -PfxPassword $env:PFX_PASSWORD
+        $bundle = Get-ChildItem -Path $out -Filter "*.msixbundle" | Select-Object -First 1
         if (-not $bundle) { throw "No bundle produced" }
         echo "path=$($bundle.FullName)" >> $env:GITHUB_OUTPUT
         echo "name=$($bundle.Name)" >> $env:GITHUB_OUTPUT
-        Write-Host "Found: $($bundle.FullName)"
 
     - name: Export public certificate for end users
       shell: pwsh
@@ -118,21 +87,16 @@ jobs:
         Copy-Item "${{ steps.find-msix.outputs.path }}" $stage
         Copy-Item "RoundedTB.cer" $stage
 
-        # Portable zip: the dedicated dotnet publish output directory. Same
-        # path regardless of RTB_RELEASE because we hand publish an explicit
-        # -o, bypassing the conditional OutputPath redirect in the csproj.
-        # Tag drives the filename so it matches the README convention
-        # RoundedTB-vX.Y.zip; workflow_dispatch runs (no tag) fall back to
-        # "dev" so the artifact upload still succeeds.
-        $portableSrc = "RoundedTB\bin\portable"
-        if (-not (Test-Path $portableSrc))
-        {
-            throw "Portable build output not found at $portableSrc — did the 'Build portable RoundedTB' step succeed?"
-        }
+        # Portable zip: the two programs and the licence. They need nothing
+        # else next to them. Tag drives the filename (RoundedTB-vX.Y.Z.zip);
+        # workflow_dispatch runs without a tag fall back to "dev".
+        $portable = Join-Path $env:RUNNER_TEMP "portable"
+        New-Item -ItemType Directory -Force -Path $portable | Out-Null
+        Copy-Item rust\target\release\roundedtb.exe, rust\target\release\roundedtb-settings.exe, LICENSE $portable
         $tag = $env:RTB_TAG
         if (-not $tag) { $tag = "dev" }
         $zipPath = Join-Path $stage "RoundedTB-$tag.zip"
-        Compress-Archive -Path "$portableSrc\*" -DestinationPath $zipPath -Force
+        Compress-Archive -Path "$portable\*" -DestinationPath $zipPath -Force
         $install = @'
         RoundedTB MSIX - Installation Guide
         ====================================

@@ -1,7 +1,7 @@
 name: build
 
-# Every branch push gets a Canary build. Tag pushes are skipped: the release
-# itself is built by build-msix, so building the tag here only duplicated the
+# Every branch push gets a build. Tag pushes are skipped: the release itself
+# is built by build-msix, so building the tag here only duplicated the
 # master run.
 on:
   push:
@@ -17,20 +17,29 @@ jobs:
     - name: Checkout
       uses: actions/checkout@v6
 
-    - name: Setup .NET 10
-      uses: actions/setup-dotnet@v5
+    - name: Cache Rust build
+      uses: Swatinem/rust-cache@v2
       with:
-        dotnet-version: '10.0.x'
+        workspaces: rust
 
-    # Same publish command as build-msix's portable zip (minus RTB_RELEASE), so
-    # a green run here means the release build compiles too.
-    - name: Build portable RoundedTB
+    - name: Test
+      working-directory: rust
+      run: cargo test --workspace --locked
+
+    # Same build and packing as build-msix (minus the signature), so a green
+    # run here means the release build works too.
+    - name: Build
+      working-directory: rust
+      run: cargo build --release --workspace --locked
+
+    - name: Pack (unsigned)
       shell: pwsh
-      run: dotnet publish RoundedTB\RoundedTB.csproj -c Release -o "RoundedTB\bin\RoundedTB-$(git rev-parse --short HEAD)"
+      run: .github\scripts\Build-Package.ps1 -OutDir "$env:RUNNER_TEMP\package"
 
     - name: Upload artifacts
       uses: actions/upload-artifact@v7
       with:
         name: rtb-artifacts-${{ github.run_id }}
         path: |
-          .\RoundedTB\bin\RoundedTB-*\
+          rust/target/release/roundedtb.exe
+          rust/target/release/roundedtb-settings.exe

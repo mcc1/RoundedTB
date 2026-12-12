@@ -1,7 +1,8 @@
 # Stamps a release tag (vX.Y.Z) into every file that carries the version, so
-# cutting a release no longer needs a "Bump version strings" commit:
-#   PackagingProject\Package.appxmanifest  Identity Version="X.Y.Z.0"
-#   RoundedTB\AboutWindow.xaml(.cs)         "Community Edition vX.Y.Z"
+# cutting a release needs no version-bump commit:
+#   packaging\Package.appxmanifest   Identity Version="X.Y.Z.0"
+#   rust\Cargo.toml                  version = "X.Y.Z"
+#   rust\settings\Cargo.toml         version = "X.Y.Z"
 # Tags up to v0.4.2 shipped as MSIX 2.0.Y.Z; from v2.1.0 the tag and the MSIX
 # version are the same number. Tags below v2.1.0 are rejected: v0.x would
 # install as a downgrade of 2.0.4.2, and v2.0.x would collide with the old scheme.
@@ -35,6 +36,7 @@ function Update-File([string] $RelativePath, [string] $Pattern, [string] $Replac
     Write-Host "$RelativePath -> $(([regex]::Match($updated, $Pattern)).Value)"
 }
 
-Update-File 'PackagingProject\Package.appxmanifest' '(?<=<Identity[^>]*\sVersion=")[\d.]+(?=")' $msixVersion
-Update-File 'RoundedTB\AboutWindow.xaml' '(?<=Community Edition v)[\d.]+' $semver
-Update-File 'RoundedTB\AboutWindow.xaml.cs' '(?<=Community Edition v)[\d.]+' $semver
+Update-File 'packaging\Package.appxmanifest' '(?<=<Identity[^>]*\sVersion=")[\d.]+(?=")' $msixVersion
+# Anchored on the package's name line so a dependency's version is left alone.
+Update-File 'rust\Cargo.toml' '(?<=name = "roundedtb"\r?\nversion = ")[\d.]+(?=")' $semver
+Update-File 'rust\settings\Cargo.toml' '(?<=name = "roundedtb-settings"\r?\nversion = ")[\d.]+(?=")' $semver

@@ -8,107 +8,67 @@
 
 ## Current status
 
-We are examining RTB's code to try and fix it. We will gladly take any pull requests. This is a community effort, so RoundedTB might never become RoundedTB without YOU!
+RoundedTB is now written in Rust. The earlier C# / WPF version is kept on the
+[`csharp-backup`](https://github.com/mcc1/RoundedTB/tree/csharp-backup) branch.
 
-## Roadmap
-
-### Now
-
-We are examining RTB's code to try and fix it. Any pull requests will be gladly reviewed by us.
-
-### The future
-
-We will then try and fix some basic features.
+The Rust version does the same job with a small tray program
+(`roundedtb.exe`, about 0.5 MB) and a separate settings window
+(`roundedtb-settings.exe`) that is only loaded while it is open. It reads the
+same `rtb.json` as before, so settings carry over. A few things the C# version
+had are not there yet: the Win+F2 hotkey, split mode on Windows 10, and the
+"show segments on hover" option. Details are in [rust/README.md](rust/README.md).
 
 ## How do I get it?
 
 Grab the latest build from the [Releases](https://github.com/mcc1/RoundedTB/releases) tab. Two options are attached to each release:
 
-- **`RoundedTB-vX.Y.zip`** – portable build. Unzip it and run `RoundedTB.exe`.
-- **`RoundedTB.Package_X.Y.Z.Z_x64.msixbundle`** + **`RoundedTB.cer`** – MSIX install. The bundle is signed with a self-signed certificate, so import `RoundedTB.cer` into `Local Machine \ Trusted People` before double-clicking the bundle. Full steps are in `INSTALL.txt` on the release.
+- **`RoundedTB-vX.Y.Z.zip`** – portable build. Unzip it and run `roundedtb.exe`.
+- **`RoundedTB.Package_X.Y.Z.0_x64.msixbundle`** + **`RoundedTB.cer`** – MSIX install. The bundle is signed with a self-signed certificate, so import `RoundedTB.cer` into `Local Machine \ Trusted People` before double-clicking the bundle. Full steps are in `INSTALL.txt` on the release.
 
 If you'd rather live on the edge, you can compile it yourself using the instructions below.
 
 ## How do I build it?
 
-### Prerequisites
+You need the Rust toolchain (stable, MSVC).
 
-- .NET 10 SDK
-
-### Building via Command Line
-
-1. Open a terminal in the project root.
-2. Run
-
-```bash
-dotnet build RoundedTB/RoundedTB.csproj -c Release
+```
+cd rust
+cargo build --release --workspace
+cargo test --workspace
 ```
 
-3. The executable will be at `RoundedTB/bin/Release/net10.0-windows10.0.19041/RoundedTB.exe` or run
+The two programs end up in `rust\target\release\`. Keep them next to each other.
 
-```bash
-.\RoundedTB\bin\Release\net10.0-windows10.0.19041\RoundedTB.exe
+To make the MSIX bundle as well, with the Windows SDK installed:
+
 ```
-
-### Building via Visual Studio Code
-
-1. Open the project folder in VS Code.
-2. Press `Ctrl+Shift+B` to build.
-3. Press `F5` to start debugging.
+pwsh .github\scripts\Build-Package.ps1 -OutDir out
+```
 
 ## To use
 
-### Basic options
+RoundedTB sits in the tray. Right-click its icon for the menu; "Settings..."
+opens the settings window. Changes are saved and applied as you make them.
 
-The simplest way to use RoundedTB is by simply entering a margin and corner radius.
-
-- **Margin** - controls how many pixels to remove from each side of the taskbar, creating a margin around it that you can see and click through.
-- **Corner Radius** - adjusts how round the corners of the taskbar should be.
-
-### Advanced options
-
-The advanced options allow for further customisation, at the cost of some user-friendliness.
-
-- **Independent Margins** - in the advanced settings, a <kbd>...</kbd> button appears on the margin box. Click it to enable independent margins, which allow you to specify the margin for each side of the taskbar. You can also use negative values to hide the rounded corners for some sides, allowing you to "attach" the taskbar to different sides of the monitor.
-- **Dynamic Mode (Windows 11)** - dynamic mode automatically resizes the taskbars to accommodate the number of icons in it, making the taskbar behave similarly to macOS' Dock.
-- **Split Mode (Windows 10)** - split mode is a simplified version of dynamic mode for Windows 10. Due to a more limited taskbar, dynamically resizing the taskbar isn't possible. However after some setup, split mode allows you to separate the taskbar from the system tray and resize it at will. I admit it's certainly not as cool as dynamic mode but for now it's better than nothing 🥺. For info on setting up, see the bottom of this readme.
-- **Show System Tray** - this toggles whether or not the system tray, clock etc. is displayed in dynamic/split mode. It can be toggled at any time by pressing <kbd>Win</kbd>+<kbd>F2</kbd>.
-- **TranslucentTB Compatibility** - due to a bug in Windows, apps that alter the composition of the taskbar don't allow RoundedTB's changes to show up automatically. Whilst I'm currently not aware of a fix, I've worked closely with [Sylveon](https://github.com/sylveon) to enable some level of compatibility between [TranslucentTB](https://github.com/TranslucentTB/TranslucentTB) and RoundedTB. This is experimental and _will_ flicker slightly. It requires TranslucentTB version 2021.5 to function.
-- **About RoundedTB** - provides information about the current version of RoundedTB. The "Debug" section lets you open the config and log files.
+- **Mode** - *Simple* rounds the whole taskbar as one piece. *Dynamic* (Windows 11) splits it into rounded segments that follow the app icons, a bit like macOS' Dock.
+- **Segments** - in dynamic mode, whether the tray, the widgets button and the clock on secondary taskbars get their own segment. On the main taskbar the clock is part of the tray.
+- **Corner radius** and **Margins** - how round the corners are and how many pixels to cut from each side. Each dynamic segment has its own. Negative margins hide the corners on that side, so the taskbar can "attach" to a screen edge.
+- **Autohide** - per segment: always shown, hidden until you hover, or shown only while the desktop is in front. The two timing sliders set how long to hover before it shows and how long before it hides again.
+- **Full taskbar while a window is maximised** - drops the shaping while a window is maximised on that monitor.
+- **TranslucentTB integration** - apps that alter the composition of the taskbar don't let RoundedTB's changes show up automatically. With this on, RoundedTB asks [TranslucentTB](https://github.com/TranslucentTB/TranslucentTB) to refresh. It may flicker slightly.
+- **Run when I sign in** and **Language** (English, Traditional Chinese).
 
 ## Known issues
 
-- Auto-hiding is still incredibly experimental and may lead to a lot of flickering, especially with TranslucentTB compatibility or dynamic/split mode enabled. ([#36](https://github.com/torchgm/RoundedTB/issues/36))
+- Auto-hiding is still incredibly experimental and may lead to a lot of flickering, especially with TranslucentTB compatibility or dynamic mode enabled. ([#36](https://github.com/torchgm/RoundedTB/issues/36))
 - Rounded corners are not antialiased due to a Windows limitation. ([#4](https://github.com/torchgm/RoundedTB/issues/4))
 - Dynamic mode won't hide the left side of the taskbar if the taskbar alignment has never been changed. This can be worked around by changing the alignment to Left and back to Center. ([#98](https://github.com/torchgm/RoundedTB/issues/98))
-- Dynamic mode/split mode only work correctly when the taskbar is horizontal at the top/bottom of the screen.
-- Split mode on Windows 10 only supports the main taskbar, secondary taskbars will not be split.
+- Dynamic mode only works correctly when the taskbar is horizontal at the top/bottom of the screen.
 - When using dynamic mode, the taskbar may occasionally become too large, too small or not update. This can usually be fixed by moving a window to or from that monitor or briefly changing the taskbar alignment. These issues will be reduced in upcoming updates, don't worry! I just need to refactor a lot of code first.
 - Compatibility with taskbar mods outside of TranslucentTB version 2021.5 is not currently guaranteed.
 
 ## Other info
 
-RoundedTB is just a hobby of mine, and I'm certainly not an expert in this field, so I'm really sorry if you encounter a bug! If anything breaks catastrophically, press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Esc</kbd> to open Task Manager, end RoundedTB and then restart Explorer. At worst, just reboot your PC. RoundedTB makes no permanent changes (though it will run on startup if you enable it from the tray icon), so restarting should clear any issues.
+RoundedTB is just a hobby of mine, and I'm certainly not an expert in this field, so I'm really sorry if you encounter a bug! If anything breaks catastrophically, press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Esc</kbd> to open Task Manager, end RoundedTB and then restart Explorer. At worst, just reboot your PC. RoundedTB makes no permanent changes (though it will run on startup if you enable it in the settings window), so restarting should clear any issues.
 
 Feel free to let me know about any bugs by filing an issue so I can look into it. Alternatively if you want to discuss RoundedTB, get some insider sneak-peeks, need some assistance or just want to see what I'm up to, then feel free to join the [Discord server](https://discord.gg/wYQJd8VGSB).
-
-### Configuring split mode on Windows 10
-
-Split mode has a couple of limitations and requires a small amount of setup to get working properly.
-
-#### Limitations
-
-- Split mode doesn't resize itself automatically. This feature will be coming to RoundedTB for Windows 10 in the future.
-- Toolbars are not compatible with split mode currently, and will need to be disabled apart from one. This is because toolbars are used to mark the "empty" space on the taskbar.
-- Split mode only works when the taskbar is horizontal at the top or bottom of the screen, and on the primary monitor.
-
-#### Setup
-
-1. Right-click the taskbar and disable "Lock the taskbar".
-2. Right-click it again and turn off any existing toolbars.
-3. Right-click a third time, select Toolbars > Desktop.
-4. Use the small <kbd>||</kbd> handle to resize the taskbar as you please.
-
-Watch the following video for a guide on setting up split mode:
-
-https://user-images.githubusercontent.com/31840547/134795022-1312d011-40f2-4641-8c8d-3d6c0e752747.mp4
