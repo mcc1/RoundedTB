@@ -41,8 +41,16 @@ export struct Tr {
     load-error-hint: string,
 }
 
+// Font choices that depend on the language: Chinese needs its own UI font
+// and a slightly larger size to stay readable.
+export global Typo {
+    in property <string> family: "Segoe UI";
+    in property <length> body: 14px;
+    in property <length> small: 12px;
+}
+
 component SectionTitle inherits Text {
-    font-size: 14px;
+    font-size: Typo.body;
     font-weight: 600;
     color: Palette.foreground;
 }
@@ -86,9 +94,9 @@ component Row inherits HorizontalLayout {
         if root.hint != "": Text {
             text: root.hint;
             overflow: elide;
-            font-size: 12px;
+            font-size: Typo.small;
             color: Palette.foreground;
-            opacity: 0.65;
+            opacity: 0.75;
         }
     }
     @children
@@ -102,9 +110,9 @@ component Mid inherits VerticalLayout {
 }
 
 component Small inherits Text {
-    font-size: 12px;
+    font-size: Typo.small;
     color: Palette.foreground;
-    opacity: 0.65;
+    opacity: 0.75;
     vertical-alignment: center;
     horizontal-stretch: 0;
 }
@@ -208,8 +216,8 @@ export component SettingsWindow inherits Window {
     preferred-height: 620px;
     min-width: 600px;
     min-height: 600px;
-    default-font-family: "Segoe UI";
-    default-font-size: 14px;
+    default-font-family: Typo.family;
+    default-font-size: Typo.body;
     background: Palette.alternate-background;
 
     if root.load-error != "": VerticalLayout {
@@ -396,7 +404,7 @@ export component SettingsWindow inherits Window {
                     horizontal-alignment: right;
                     vertical-alignment: center;
                     overflow: elide;
-                    font-size: 12px;
+                    font-size: Typo.small;
                     text: root.status != "" ? root.status : root.t.autosave-note;
                     color: root.status-is-error ? #e84a4a : Palette.foreground;
                     opacity: root.status-is-error ? 1 : 0.65;

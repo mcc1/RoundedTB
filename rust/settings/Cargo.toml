@@ -8,7 +8,9 @@ description = "Settings window for the Rust port of RoundedTB, built with Slint"
 [dependencies]
 roundedtb = { path = ".." }
 # Slint is used under its GPLv3 licence, which matches this repository's.
-slint = "1.19"
+# The Skia renderer draws text through DirectWrite; with the default one
+# (femtovg) small Chinese text came out thin and blurry.
+slint = { version = "1.19", default-features = false, features = ["std", "backend-winit", "renderer-skia", "accessibility", "compat-1-2"] }
 image = { version = "0.25", default-features = false, features = ["png"], optional = true }
 
 [build-dependencies]

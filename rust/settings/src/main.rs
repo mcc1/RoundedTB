@@ -86,6 +86,24 @@ fn strings_model(items: &[&str]) -> ModelRc<SharedString> {
     ModelRc::new(VecModel::from(items.iter().map(|s| SharedString::from(*s)).collect::<Vec<_>>()))
 }
 
+/// Chinese text gets the Chinese UI font, a size up: at 14 px its strokes
+/// blur together.
+fn push_font(ui: &SettingsWindow, lang: Lang) {
+    let typo = ui.global::<Typo>();
+    match lang {
+        Lang::ZhTw => {
+            typo.set_family("Microsoft JhengHei UI".into());
+            typo.set_body(15.0);
+            typo.set_small(13.0);
+        }
+        Lang::En => {
+            typo.set_family("Segoe UI".into());
+            typo.set_body(14.0);
+            typo.set_small(12.0);
+        }
+    }
+}
+
 fn push_text(ui: &SettingsWindow, t: &Strings) {
     ui.set_t(Tr {
         window_title: t.window_title.into(),
@@ -151,6 +169,7 @@ fn push_layout(ui: &SettingsWindow, state: &mut State) {
 /// Shows `state` in the window.
 fn push(ui: &SettingsWindow, state: &mut State) {
     let s = &state.settings;
+    push_font(ui, Lang::resolve(&s.language));
     push_text(ui, Lang::resolve(&s.language).strings());
     ui.set_is_dynamic(s.is_dynamic);
     ui.set_segment(state.segment);
@@ -297,6 +316,7 @@ fn main() -> Result<(), slint::PlatformError> {
         Err(e) => {
             // Show why and edit nothing, so a file with a typo in it is
             // never overwritten.
+            push_font(&ui, Lang::system());
             push_text(&ui, Lang::system().strings());
             ui.set_load_error(e.into());
             let path = config_path.clone();
@@ -323,6 +343,7 @@ fn main() -> Result<(), slint::PlatformError> {
         pull(&ui, state);
         let after = Lang::resolve(&state.settings.language);
         if after != before {
+            push_font(&ui, after);
             push_text(&ui, after.strings());
             // The lists were replaced; show the same choices again.
             ui.set_language_index(language_index(&state.settings.language));
