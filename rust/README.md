@@ -77,7 +77,9 @@ right now. Run it while the C# version is running to check both agree:
 | `src/uia.rs` | App list position from the Windows 11 taskbar's XAML tree (UI Automation). |
 | `src/taskbar.rs` | Finding taskbars, measuring, applying and removing the region. |
 | `src/worker.rs` | The 0.1 s poll loop. |
-| `src/tray.rs` | Tray icon and menu. |
+| `src/tray.rs` | Tray icon, menu and the Win+F2 hotkey. |
+| `src/os.rs` | Windows 10 or 11. |
+| `build.rs` | Puts the icon and version details into the exe. |
 | `src/verify.rs` | The `--verify` report. |
 | `src/i18n.rs` | Every user-visible string, per language. |
 | `src/startup.rs` | The run-at-sign-in registry entry. |
@@ -87,8 +89,15 @@ right now. Run it while the C# version is running to check both agree:
 ## Differences from the C# version
 
 - The settings window is a separate program and saves as you go (no Apply
-  button). No hotkey, no split mode for Windows 10. `ShowSegmentsOnHover` is read but not acted on (per-segment
-  autohide replaced it).
+  button). It follows changes made to the file while it is open (Win+F2, an
+  edit by hand).
+- Windows 10 (split mode) uses the same code paths as the C# version, but
+  nobody has run this port on Windows 10 yet.
+- With "show the tray and widgets only on hover" on, each taskbar shows them
+  for its own cursor position. The C# version changed the switches for every
+  taskbar at once.
+- Started at sign-in while RoundedTB is already running, it exits without a
+  message (the package's startup task, or `--startup` in the registry entry).
 - A newly found taskbar (startup, Explorer restart, monitor added) always gets
   its region on the next poll. The C# version relies on a rect change for
   that in simple mode.

@@ -7,7 +7,8 @@
 use std::path::PathBuf;
 
 use windows::core::{HSTRING, PWSTR};
-use windows::ApplicationModel::{StartupTask, StartupTaskState};
+use windows::ApplicationModel::Activation::ActivationKind;
+use windows::ApplicationModel::{AppInstance, StartupTask, StartupTaskState};
 use windows::Win32::Foundation::ERROR_SUCCESS;
 use windows::Win32::Storage::Packaging::Appx::GetCurrentPackageFamilyName;
 
@@ -30,6 +31,15 @@ pub fn family_name() -> Option<String> {
 /// version kept `rtb.json` there, so an update keeps the user's settings.
 pub fn roaming_dir(local_app_data: &std::path::Path, family: &str) -> PathBuf {
     local_app_data.join("Packages").join(family).join("RoamingState")
+}
+
+/// True when Windows started this packaged program through its startup
+/// task (at sign-in), as opposed to the user opening it.
+pub fn launched_by_startup_task() -> bool {
+    family_name().is_some()
+        && AppInstance::GetActivatedEventArgs()
+            .and_then(|args| args.Kind())
+            .is_ok_and(|kind| kind == ActivationKind::StartupTask)
 }
 
 fn startup_task() -> Result<StartupTask, String> {

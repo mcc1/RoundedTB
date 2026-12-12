@@ -14,7 +14,7 @@ use windows::Win32::Graphics::Gdi::{
     MonitorFromWindow, SetWindowRgn, HRGN, MONITOR_DEFAULTTONEAREST, RGNDATA, RGNDATAHEADER, RGN_ERROR, RGN_OR,
 };
 use windows::Win32::System::Registry::{
-    RegGetValueW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
+    RegGetValueW, HKEY, HKEY_CURRENT_USER, RRF_RT_REG_DWORD,
 };
 use windows::Win32::System::Threading::{CreateMutexW, OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
@@ -400,28 +400,6 @@ fn reg_dword(root: HKEY, key: &str, value: &str) -> Option<u32> {
     (status == ERROR_SUCCESS).then_some(data)
 }
 
-fn reg_string(root: HKEY, key: &str, value: &str) -> Option<String> {
-    let (key, value) = (wide(key), wide(value));
-    let mut buf = [0u16; 128];
-    let mut size = (buf.len() * 2) as u32;
-    let status = unsafe {
-        RegGetValueW(
-            root,
-            PCWSTR(key.as_ptr()),
-            PCWSTR(value.as_ptr()),
-            RRF_RT_REG_SZ,
-            None,
-            Some(buf.as_mut_ptr() as *mut c_void),
-            Some(&mut size),
-        )
-    };
-    if status != ERROR_SUCCESS {
-        return None;
-    }
-    let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
-    Some(String::from_utf16_lossy(&buf[..len]))
-}
-
 /// Taskbar alignment from Explorer's settings: `TaskbarAl` == 1 is centred.
 /// A missing value counts as not centred, like the C# version.
 pub fn taskbar_is_centred() -> bool {
@@ -433,12 +411,5 @@ pub fn taskbar_is_centred() -> bool {
 }
 
 pub fn is_windows11() -> bool {
-    reg_string(
-        HKEY_LOCAL_MACHINE,
-        "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion",
-        "CurrentBuildNumber",
-    )
-    .and_then(|s| s.trim().parse::<u32>().ok())
-    .map(|build| build >= 21996)
-    .unwrap_or(true)
+    roundedtb::os::is_windows11()
 }

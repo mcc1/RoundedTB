@@ -318,6 +318,19 @@ pub fn segment_hover_rect(settings: &Settings, m: &Measured, segment: Segment, h
     rect
 }
 
+/// `ShowSegmentsOnHover`: whether the tray and the widgets segment show
+/// right now, as (tray, widgets). Each shows only while the cursor is over
+/// where it sits: the tray window, and the first 168 logical pixels of the
+/// taskbar for the widgets. `None` while the tray has not been located, as
+/// in the C# version, which then leaves the saved switches alone.
+pub fn hover_segments(m: &Measured, cursor: (i32, i32)) -> Option<(bool, bool)> {
+    if m.tray.left == 0 {
+        return None;
+    }
+    let widgets = Rect { right: m.taskbar.left + to_int(168.0 * m.scale), ..m.taskbar };
+    Some((m.tray.contains(cursor.0, cursor.1), widgets.contains(cursor.0, cursor.1)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -625,5 +638,39 @@ mod tests {
         assert!(r.contains(19, 19));
         assert!(!r.contains(20, 19));
         assert!(!r.contains(19, 20));
+    }
+
+    #[test]
+    fn hover_shows_only_the_segment_under_the_cursor() {
+        let m = Measured {
+            taskbar: Rect { left: 0, top: 1392, right: 5120, bottom: 1440 },
+            tray: Rect { left: 4800, top: 1392, right: 5120, bottom: 1440 },
+            scale: 1.0,
+            has_tray: true,
+            ..Measured::default()
+        };
+        assert_eq!(hover_segments(&m, (4900, 1400)), Some((true, false)));
+        assert_eq!(hover_segments(&m, (100, 1400)), Some((false, true)));
+        assert_eq!(hover_segments(&m, (168, 1400)), Some((false, false)));
+        assert_eq!(hover_segments(&m, (2000, 700)), Some((false, false)));
+    }
+
+    #[test]
+    fn hover_widgets_area_scales_and_follows_the_taskbar() {
+        let m = Measured {
+            taskbar: Rect { left: -1920, top: 1032, right: 0, bottom: 1080 },
+            tray: Rect { left: -300, top: 1032, right: 0, bottom: 1080 },
+            scale: 1.5,
+            has_tray: true,
+            ..Measured::default()
+        };
+        assert_eq!(hover_segments(&m, (-1920 + 251, 1040)), Some((false, true)));
+        assert_eq!(hover_segments(&m, (-1920 + 252, 1040)), Some((false, false)));
+    }
+
+    #[test]
+    fn hover_does_nothing_until_the_tray_is_found() {
+        let m = Measured { taskbar: Rect { left: 0, top: 0, right: 100, bottom: 40 }, scale: 1.0, ..Measured::default() };
+        assert_eq!(hover_segments(&m, (10, 10)), None);
     }
 }

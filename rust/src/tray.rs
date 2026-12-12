@@ -1,5 +1,4 @@
-//! The notification-area icon and its right-click menu. This is the whole
-//! user interface: settings are edited in `rtb.json`.
+//! The notification-area icon, its right-click menu and the Win+F2 hotkey.
 
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, OnceLock};
@@ -7,6 +6,9 @@ use std::sync::{Arc, OnceLock};
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    RegisterHotKey, UnregisterHotKey, MOD_NOREPEAT, MOD_WIN, VK_F2,
+};
 use windows::Win32::UI::Shell::{
     ShellExecuteW, Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE,
     NOTIFYICONDATAW,
@@ -18,7 +20,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     TrackPopupMenu, TranslateMessage, HICON, IDI_APPLICATION, LR_DEFAULTCOLOR, MF_GRAYED,
     MF_SEPARATOR, MF_STRING, MSG, SM_CXSMICON, SW_SHOWNORMAL, TPM_NONOTIFY, TPM_RETURNCMD,
     TPM_RIGHTBUTTON, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_CLOSE, WM_DESTROY, WM_ENDSESSION,
-    WM_LBUTTONUP, WM_RBUTTONUP, WNDCLASSW,
+    WM_HOTKEY, WM_LBUTTONUP, WM_RBUTTONUP, WNDCLASSW,
 };
 
 use crate::win::wide;
@@ -26,6 +28,8 @@ use crate::worker::Shared;
 
 const WM_TRAY: u32 = WM_APP + 1;
 const ICON_ID: u32 = 1;
+/// Win+F2 shows or hides the tray segment, like the C# version (same id).
+const HOTKEY_TRAY: i32 = 9000;
 
 const CMD_RELOAD: usize = 1;
 const CMD_OPEN_SETTINGS: usize = 2;
@@ -140,6 +144,18 @@ fn open_settings_window(config: &std::path::Path) {
     }
 }
 
+/// Win+F2: flips "show the tray segment" in the settings file. The poll
+/// loop sees the file change and applies it, the same way as an edit made in
+/// the settings window.
+fn toggle_tray_segment(tray: &Tray) {
+    let is_windows11 = tray.shared.settings.lock().unwrap_or_else(|e| e.into_inner()).is_windows11;
+    let saved = roundedtb::config::toggle_show_tray(&tray.shared.config_path, is_windows11);
+    match saved {
+        Ok(shown) => crate::info!("Win+F2: tray segment {}", if shown { "shown" } else { "hidden" }),
+        Err(e) => crate::warn!("Win+F2: could not change the settings file: {e}"),
+    }
+}
+
 fn show_menu(hwnd: HWND, tray: &Tray) {
     unsafe {
         let Ok(menu) = CreatePopupMenu() else { return };
@@ -201,6 +217,12 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             }
             LRESULT(0)
         }
+        WM_HOTKEY => {
+            if wparam.0 as i32 == HOTKEY_TRAY {
+                toggle_tray_segment(tray);
+            }
+            LRESULT(0)
+        }
         WM_CLOSE => {
             let _ = DestroyWindow(hwnd);
             LRESULT(0)
@@ -213,6 +235,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             LRESULT(0)
         }
         WM_DESTROY => {
+            let _ = UnregisterHotKey(Some(hwnd), HOTKEY_TRAY);
             remove_icon(hwnd, tray);
             PostQuitMessage(0);
             LRESULT(0)
@@ -265,6 +288,10 @@ pub fn run(shared: Arc<Shared>) {
             return;
         };
         add_icon(hwnd, tray);
+        if let Err(e) = RegisterHotKey(Some(hwnd), HOTKEY_TRAY, MOD_WIN | MOD_NOREPEAT, VK_F2.0 as u32) {
+            // Another program has it; everything else still works.
+            crate::warn!("Win+F2 is not available as a hotkey: {e}");
+        }
 
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).0 > 0 {

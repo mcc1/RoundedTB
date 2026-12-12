@@ -1,8 +1,8 @@
 //! RoundedTB, Rust port: rounded corners, margins and separate segments for
 //! the Windows taskbar, done by giving the taskbar window a region.
 //!
-//! There is no settings window. Settings live in `rtb.json` (same format as
-//! the C# version); the tray icon's menu reloads them and exits.
+//! Settings live in `rtb.json` (same format as the C# version) and are
+//! edited by `roundedtb-settings.exe`; this program applies them.
 
 #![windows_subsystem = "windows"]
 
@@ -33,6 +33,9 @@ const USAGE: &str = "\
 RoundedTB (Rust port)
 
   roundedtb.exe [--config <path>]            run in the tray
+  roundedtb.exe --startup                    the same, started at sign-in: exits
+                                             without a message when RoundedTB is
+                                             already running
   roundedtb.exe --verify [--config <path>]   print a read-only report: what would be
                                              applied, compared with the taskbar's
                                              current region. Changes nothing.
@@ -86,6 +89,7 @@ pub fn shutdown(shared: &Shared, worker: Option<thread::JoinHandle<()>>) {
 fn main() {
     let mut config_path = config::default_path();
     let mut verify = false;
+    let mut at_startup = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -97,6 +101,7 @@ fn main() {
                 }
             },
             "--verify" => verify = true,
+            "--startup" => at_startup = true,
             _ => {
                 print!("{USAGE}");
                 std::process::exit(if arg == "--help" || arg == "-h" { 0 } else { 2 });
@@ -129,6 +134,13 @@ fn main() {
         default_hook(info);
     }));
     let Some(_instance_lock) = win::acquire_instance_lock() else {
+        // Two entries can start RoundedTB at sign-in (the package's startup
+        // task and a registry entry left by a copy run without installing).
+        // Nobody asked for the second one, so it leaves without a message.
+        if at_startup || roundedtb::package::launched_by_startup_task() {
+            info!("Another RoundedTB is already running; started at sign-in, so leaving quietly");
+            std::process::exit(0);
+        }
         info!("Another RoundedTB is already running; not starting");
         message_box(roundedtb::i18n::Lang::system().strings().already_running);
         std::process::exit(3);

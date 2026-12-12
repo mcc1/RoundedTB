@@ -214,6 +214,24 @@ impl Worker {
                 }
             }
 
+            // "Show segments on hover" overrides the tray and widgets switches
+            // for this taskbar, from where the cursor is right now.
+            let hover = (settings.is_dynamic && settings.show_segments_on_hover)
+                .then(|| geometry::hover_segments(&tb.m, win::cursor_pos()))
+                .flatten();
+            if hover != tb.hover {
+                tb.hover = hover;
+                tb.ignored = true;
+            }
+            let hovered;
+            let settings = match hover {
+                Some((show_tray, show_widgets)) => {
+                    hovered = Settings { show_tray, show_widgets, ..settings.clone() };
+                    &hovered
+                }
+                None => settings,
+            };
+
             autohide_tick(tb, settings, now_ms);
 
             // The app list only matters while it is a segment of the region:

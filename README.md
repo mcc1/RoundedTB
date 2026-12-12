@@ -14,9 +14,10 @@ RoundedTB is now written in Rust. The earlier C# / WPF version is kept on the
 The Rust version does the same job with a small tray program
 (`roundedtb.exe`, about 0.5 MB) and a separate settings window
 (`roundedtb-settings.exe`) that is only loaded while it is open. It reads the
-same `rtb.json` as before, so settings carry over. A few things the C# version
-had are not there yet: the Win+F2 hotkey, split mode on Windows 10, and the
-"show segments on hover" option. Details are in [rust/README.md](rust/README.md).
+same `rtb.json` as before, so settings carry over. Win+F2 switches the tray
+segment on or off, as before. Split mode on Windows 10 is carried over but has
+not been tried on a Windows 10 machine. Details are in
+[rust/README.md](rust/README.md).
 
 ## How do I get it?
 

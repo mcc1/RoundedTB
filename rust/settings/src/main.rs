@@ -105,6 +105,8 @@ fn push_font(ui: &SettingsWindow, lang: Lang) {
 }
 
 fn push_text(ui: &SettingsWindow, t: &Strings) {
+    // Windows 10 calls dynamic mode "split" and needs a little setup for it.
+    let windows11 = roundedtb::os::is_windows11();
     ui.set_t(Tr {
         window_title: t.window_title.into(),
         tab_appearance: t.tab_appearance.into(),
@@ -113,8 +115,8 @@ fn push_text(ui: &SettingsWindow, t: &Strings) {
         mode: t.mode.into(),
         mode_simple: t.mode_simple.into(),
         mode_simple_hint: t.mode_simple_hint.into(),
-        mode_dynamic: t.mode_dynamic.into(),
-        mode_dynamic_hint: t.mode_dynamic_hint.into(),
+        mode_dynamic: if windows11 { t.mode_dynamic } else { t.mode_split }.into(),
+        mode_dynamic_hint: if windows11 { t.mode_dynamic_hint } else { t.mode_split_hint }.into(),
         segment: t.segment.into(),
         show_segment: t.show_segment.into(),
         clock_hint: t.clock_hint.into(),
@@ -131,6 +133,8 @@ fn push_text(ui: &SettingsWindow, t: &Strings) {
         wait_before_hiding: t.wait_before_hiding.into(),
         fill_on_maximise: t.fill_on_maximise.into(),
         fill_on_task_switch: t.fill_on_task_switch.into(),
+        segments_on_hover: t.segments_on_hover.into(),
+        segments_on_hover_hint: t.segments_on_hover_hint.into(),
         translucenttb: t.translucenttb.into(),
         run_at_startup: t.run_at_startup.into(),
         language: t.language.into(),
@@ -177,6 +181,7 @@ fn push(ui: &SettingsWindow, state: &mut State) {
     ui.set_hide_ms(s.hover_hide_delay_ms as f32);
     ui.set_fill_on_maximise(s.fill_on_maximise);
     ui.set_fill_on_task_switch(s.fill_on_task_switch);
+    ui.set_segments_on_hover(s.show_segments_on_hover);
     ui.set_translucenttb(s.composition_compat);
     ui.set_language_index(language_index(&s.language));
     ui.set_run_at_startup(state.startup_applied);
@@ -191,6 +196,7 @@ fn pull(ui: &SettingsWindow, state: &mut State) {
     s.hover_hide_delay_ms = ui.get_hide_ms().round() as i32;
     s.fill_on_maximise = ui.get_fill_on_maximise();
     s.fill_on_task_switch = ui.get_fill_on_task_switch();
+    s.show_segments_on_hover = ui.get_segments_on_hover();
     s.composition_compat = ui.get_translucenttb();
     let index = ui.get_language_index();
     if index != language_index(&s.language) {
@@ -265,6 +271,13 @@ fn apply(ui: &SettingsWindow, state: &mut State) {
     ui.set_can_revert(state.settings != state.original);
 }
 
+/// The settings on disk when they are not what this window last wrote.
+fn read_external_change(path: &std::path::Path, saved: &Settings) -> Option<Settings> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let disk = Settings::from_json(text.trim_start_matches('\u{feff}')).ok()?;
+    (disk != *saved).then_some(disk)
+}
+
 fn open_in_notepad(path: &std::path::Path) {
     let _ = std::process::Command::new("notepad.exe").arg(path).spawn();
 }
@@ -275,6 +288,9 @@ fn screenshot_then_quit(ui: &SettingsWindow) {
     // Which page and segment to show in the picture.
     if let Some(tab) = std::env::var("RTB_SCREENSHOT_TAB").ok().and_then(|v| v.parse().ok()) {
         ui.set_current_tab(tab);
+    }
+    if std::env::var_os("RTB_SCREENSHOT_LIGHT").is_some() {
+        ui.invoke_use_light_scheme();
     }
     if let Some(segment) = std::env::var("RTB_SCREENSHOT_SEGMENT").ok().and_then(|v| v.parse().ok()) {
         ui.invoke_segment_picked(segment);
@@ -311,7 +327,7 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.set_config_path(config_path.display().to_string().into());
 
     let startup_on = startup::is_on();
-    let settings = match config::load(&config_path, true) {
+    let settings = match config::load(&config_path, roundedtb::os::is_windows11()) {
         Ok(settings) => settings,
         Err(e) => {
             // Show why and edit nothing, so a file with a typo in it is
@@ -380,6 +396,28 @@ fn main() -> Result<(), slint::PlatformError> {
         apply(&ui, state);
     });
 
+    // The file can change under the window: Win+F2 in the tray program, or
+    // an edit by hand. Show the new values instead of overwriting them with
+    // stale ones on the next change made here.
+    let (weak, shared) = (ui.as_weak(), state.clone());
+    let mut seen = config::modified(&config_path);
+    let watch = slint::Timer::default();
+    watch.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(500), move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let state = &mut shared.borrow_mut();
+        let modified = config::modified(&state.config_path);
+        if modified == seen {
+            return;
+        }
+        seen = modified;
+        // A file that does not parse (half-typed by hand) is left alone.
+        if let Some(disk) = read_external_change(&state.config_path, &state.saved) {
+            state.settings = disk.clone();
+            state.saved = disk;
+            push(&ui, state);
+        }
+    });
+
     ui.on_open_file(move || open_in_notepad(&config_path));
 
     #[cfg(feature = "screenshot")]
@@ -403,6 +441,29 @@ mod tests {
             assert_eq!(language_setting(index), lang.code());
         }
         assert_eq!(language_setting(99), "");
+    }
+
+    #[test]
+    fn an_outside_change_to_the_file_is_noticed_and_our_own_save_is_not() {
+        let dir = std::env::temp_dir().join(format!("roundedtb-settings-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("rtb.json");
+
+        let ours = Settings::defaults(true);
+        config::save(&path, &ours).unwrap();
+        assert_eq!(read_external_change(&path, &ours), None);
+
+        // What Win+F2 does in the tray program.
+        let mut theirs = ours.clone();
+        theirs.show_tray = !theirs.show_tray;
+        config::save(&path, &theirs).unwrap();
+        assert_eq!(read_external_change(&path, &ours), Some(theirs));
+
+        // A half-typed file is ignored rather than loaded as defaults.
+        std::fs::write(&path, "{ \"IsDynamic\": tr").unwrap();
+        assert_eq!(read_external_change(&path, &ours), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

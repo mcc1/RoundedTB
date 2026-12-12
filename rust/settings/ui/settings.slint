@@ -30,6 +30,8 @@ export struct Tr {
     wait-before-hiding: string,
     fill-on-maximise: string,
     fill-on-task-switch: string,
+    segments-on-hover: string,
+    segments-on-hover-hint: string,
     translucenttb: string,
     run-at-startup: string,
     language: string,
@@ -167,6 +169,7 @@ component Page inherits VerticalLayout {
 }
 
 export component SettingsWindow inherits Window {
+    icon: @image-url("../../../packaging/Images/Square44x44Logo.altform-unplated_targetsize-48.png");
     in property <Tr> t;
     in property <[string]> autohide-modes;
     in property <[string]> languages;
@@ -198,10 +201,13 @@ export component SettingsWindow inherits Window {
     in-out property <float> hide-ms;
     in-out property <bool> fill-on-maximise;
     in-out property <bool> fill-on-task-switch;
+    in-out property <bool> segments-on-hover;
     in-out property <bool> translucenttb;
     in-out property <bool> run-at-startup;
     in-out property <int> language-index;
 
+    // For checking the light theme on a machine set to dark.
+    public function use-light-scheme() { Palette.color-scheme = ColorScheme.light; }
     callback edited();
     callback mode-picked(bool);
     callback segment-picked(int);
@@ -341,6 +347,14 @@ export component SettingsWindow inherits Window {
                             label: root.t.wait-before-hiding;
                             Small { text: round(root.hide-ms) + " ms"; }
                             Mid { Slider { width: 240px; minimum: 0; maximum: 2000; step: 50; value <=> root.hide-ms; changed => { root.edited(); } } }
+                        }
+                    }
+                    Card {
+                        Row {
+                            label: root.t.segments-on-hover;
+                            hint: root.t.segments-on-hover-hint;
+                            enabled: root.is-dynamic;
+                            Mid { Switch { enabled: root.is-dynamic; checked <=> root.segments-on-hover; toggled => { root.edited(); } } }
                         }
                     }
                     Card {

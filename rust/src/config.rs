@@ -41,6 +41,15 @@ pub fn save(path: &Path, settings: &Settings) -> Result<(), String> {
     fs::rename(&temp, path).map_err(|e| format!("cannot replace {}: {e}", path.display()))
 }
 
+/// Flips "show the tray segment" in the file (Win+F2) and returns the new
+/// value. A file that cannot be read is left as it is.
+pub fn toggle_show_tray(path: &Path, is_windows11: bool) -> Result<bool, String> {
+    let mut settings = load(path, is_windows11)?;
+    settings.show_tray = !settings.show_tray;
+    save(path, &settings)?;
+    Ok(settings.show_tray)
+}
+
 pub fn modified(path: &Path) -> Option<SystemTime> {
     fs::metadata(path).and_then(|m| m.modified()).ok()
 }
@@ -90,5 +99,27 @@ mod tests {
         fs::write(&path, "{ nope").unwrap();
         assert!(load(&path, true).is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), "{ nope");
+    }
+
+    #[test]
+    fn the_hotkey_flips_the_tray_segment_and_keeps_everything_else() {
+        let path = scratch("toggle");
+        let mut before = Settings::defaults(true);
+        before.dynamic_tray_layout.corner_radius = 11;
+        save(&path, &before).unwrap();
+
+        assert_eq!(toggle_show_tray(&path, true), Ok(!before.show_tray));
+        let after = load(&path, true).unwrap();
+        assert_eq!(after, Settings { show_tray: !before.show_tray, ..before.clone() });
+        assert_eq!(toggle_show_tray(&path, true), Ok(before.show_tray));
+        assert_eq!(load(&path, true).unwrap(), before);
+    }
+
+    #[test]
+    fn the_hotkey_leaves_a_broken_file_alone() {
+        let path = scratch("toggle-broken");
+        fs::write(&path, "{ not json").unwrap();
+        assert!(toggle_show_tray(&path, true).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "{ not json");
     }
 }

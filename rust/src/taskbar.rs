@@ -32,6 +32,8 @@ pub struct Taskbar {
     pub region_applied: bool,
     pub region_lost_count: u32,
     pub region_lost_logged_at: Option<Instant>,
+    /// `ShowSegmentsOnHover`: (tray, widgets) as last applied.
+    pub hover: Option<(bool, bool)>,
 }
 
 impl Taskbar {
@@ -59,6 +61,7 @@ impl Taskbar {
             region_applied: false,
             region_lost_count: 0,
             region_lost_logged_at: None,
+            hover: None,
         }
     }
 

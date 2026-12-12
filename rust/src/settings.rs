@@ -62,7 +62,8 @@ pub struct Settings {
     pub is_not_first_launch: bool,
     pub fill_on_maximise: bool,
     pub fill_on_task_switch: bool,
-    /// Read for file compatibility; not acted on by this port.
+    /// Dynamic mode: the tray and the widgets only show while the cursor is
+    /// over them, whatever `ShowTray` / `ShowWidgets` say.
     pub show_segments_on_hover: bool,
     /// Legacy single autohide value, migrated into the segments on load.
     pub auto_hide: i32,

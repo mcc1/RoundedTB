@@ -18,13 +18,14 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-/// The command line stored in the registry: the program, plus `--config` when
-/// it is not using the default settings file.
+/// The command line stored in the registry: the program with `--startup` (so
+/// it knows it was started at sign-in), plus `--config` when it is not using
+/// the default settings file.
 pub fn command_line(exe: &Path, config: &Path, default_config: &Path) -> String {
     if config == default_config {
-        format!("\"{}\"", exe.display())
+        format!("\"{}\" --startup", exe.display())
     } else {
-        format!("\"{}\" --config \"{}\"", exe.display(), config.display())
+        format!("\"{}\" --startup --config \"{}\"", exe.display(), config.display())
     }
 }
 
@@ -92,7 +93,7 @@ mod tests {
     fn the_default_settings_file_needs_no_argument() {
         let exe = Path::new(r"C:\Apps\roundedtb.exe");
         let default = Path::new(r"C:\Users\me\AppData\Local\rtb.json");
-        assert_eq!(command_line(exe, default, default), r#""C:\Apps\roundedtb.exe""#);
+        assert_eq!(command_line(exe, default, default), r#""C:\Apps\roundedtb.exe" --startup"#);
     }
 
     #[test]
@@ -102,7 +103,7 @@ mod tests {
         let other = Path::new(r"D:\cfg dir\rtb.json");
         assert_eq!(
             command_line(exe, other, default),
-            r#""C:\My Apps\roundedtb.exe" --config "D:\cfg dir\rtb.json""#
+            r#""C:\My Apps\roundedtb.exe" --startup --config "D:\cfg dir\rtb.json""#
         );
     }
 }
