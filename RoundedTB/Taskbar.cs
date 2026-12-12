@@ -186,6 +186,23 @@ namespace RoundedTB
         }
 
         /// <summary>
+        /// Checks whether the taskbar window still has a region applied. Without one the
+        /// whole taskbar rectangle takes mouse input again, even where nothing is drawn.
+        /// </summary>
+        public static bool HasWindowRegion(IntPtr taskbarHwnd)
+        {
+            IntPtr copy = LocalPInvoke.CreateRectRgn(0, 0, 0, 0);
+            try
+            {
+                return LocalPInvoke.CopyWindowRgn(taskbarHwnd, copy) != 0;
+            }
+            finally
+            {
+                LocalPInvoke.DeleteObject(copy);
+            }
+        }
+
+        /// <summary>
         /// Resets the specified taskbar.
         /// </summary>
         public static void ResetTaskbar(Types.Taskbar taskbar, Types.Settings settings)

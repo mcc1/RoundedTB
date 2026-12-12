@@ -35,6 +35,11 @@ namespace RoundedTB
         [DllImport("user32.dll")]
         public static extern int GetWindowRgn(IntPtr hWnd, out IntPtr hRgn);
 
+        // GetWindowRgn copies the window's region into a region the caller already
+        // created, and returns 0 (ERROR) when the window has no region at all.
+        [DllImport("user32.dll", EntryPoint = "GetWindowRgn")]
+        public static extern int CopyWindowRgn(IntPtr hWnd, IntPtr hRgn);
+
         [DllImport("user32.dll")]
         public static extern int SetWindowRgn(IntPtr hWnd, IntPtr hRgn, bool bRedraw);
 

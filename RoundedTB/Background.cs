@@ -669,8 +669,26 @@ namespace RoundedTB
                                 {
                                     Taskbar.ResetTaskbar(taskbars[current], settings);
                                     taskbars[current].Ignored = true;
+                                    taskbars[current].RegionApplied = false;
                                 }
                                 continue;
+                            }
+
+                            // Something other than RTB can drop the taskbar's region without
+                            // moving or resizing it, which the rect comparison below never
+                            // notices. The whole taskbar rectangle then takes clicks again,
+                            // including the parts where nothing is drawn. Re-apply it.
+                            if (taskbars[current].RegionApplied && !Taskbar.HasWindowRegion(taskbars[current].TaskbarHwnd))
+                            {
+                                taskbars[current].Ignored = true;
+                                taskbars[current].RegionLostCount++;
+                                DateTime now = DateTime.Now;
+                                if (taskbars[current].RegionLostLoggedAt == null || (now - taskbars[current].RegionLostLoggedAt.Value).TotalSeconds >= 60)
+                                {
+                                    Log.Warning("Taskbar {Idx} (hwnd=0x{Hwnd:X}) lost its region; re-applying. Seen {Count} time(s) since the last report.", current, taskbars[current].TaskbarHwnd.ToInt64(), taskbars[current].RegionLostCount);
+                                    taskbars[current].RegionLostLoggedAt = now;
+                                    taskbars[current].RegionLostCount = 0;
+                                }
                             }
 
                             // Showhide tray on hover
@@ -731,7 +749,10 @@ namespace RoundedTB
                                     taskbars[current].AppListRect = newTaskbar.AppListRect;
                                     taskbars[current].TrayRect = newTaskbar.TrayRect;
                                     taskbars[current].GuestRect = newTaskbar.GuestRect;
-                                    Taskbar.UpdateSimpleTaskbar(taskbars[current], settings);
+                                    if (Taskbar.UpdateSimpleTaskbar(taskbars[current], settings))
+                                    {
+                                        taskbars[current].RegionApplied = true;
+                                    }
                                 }
                                 else
                                 {
@@ -742,7 +763,10 @@ namespace RoundedTB
                                         taskbars[current].AppListRect = newTaskbar.AppListRect;
                                         taskbars[current].TrayRect = newTaskbar.TrayRect;
                                         taskbars[current].GuestRect = newTaskbar.GuestRect;
-                                        Taskbar.UpdateDynamicTaskbar(taskbars[current], settings);
+                                        if (Taskbar.UpdateDynamicTaskbar(taskbars[current], settings))
+                                        {
+                                            taskbars[current].RegionApplied = true;
+                                        }
                                     }
                                 }
                             }

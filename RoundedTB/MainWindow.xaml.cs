@@ -502,6 +502,7 @@ namespace RoundedTB
                     {
                         Taskbar.ResetTaskbar(taskbar, activeSettings);
                         taskbar.Ignored = true;
+                        taskbar.RegionApplied = false;
                         continue;
                     }
 

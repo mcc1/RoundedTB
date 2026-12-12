@@ -55,6 +55,14 @@ namespace RoundedTB
             public bool Group1Revealed { get; set; }
             public bool Group2Revealed { get; set; }
 
+            // Set once RTB has applied a region to this taskbar, cleared when RTB removes
+            // it on purpose (fill on maximise). While set, the background worker expects
+            // the window to still have a region and re-applies it if something else
+            // (explorer, a display mode change) dropped it.
+            public bool RegionApplied { get; set; }
+            public int RegionLostCount { get; set; }
+            public DateTime? RegionLostLoggedAt { get; set; }
+
             public void Dispose()
             {
                 AppListXaml.Dispose();
