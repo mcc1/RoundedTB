@@ -1,0 +1,220 @@
+//! Finding the taskbars, measuring them and applying / removing their region
+//! (port of the Win32 side of `Taskbar.cs`).
+
+use std::time::Instant;
+
+use crate::autohide::{DynamicState, SimpleState};
+use crate::geometry::{self, Measured, Rect, RoundRect, Visible};
+use crate::settings::Settings;
+use crate::uia::AppListXaml;
+use crate::win;
+
+/// Window classes of widgets other programs host on the taskbar as child
+/// windows. A child is clipped to its parent's region, so in dynamic mode
+/// they vanish unless the region includes them.
+///   ArgusTaskbarMonitor - Argus' taskbar monitor (github.com/Ray-lea/Argus)
+const GUEST_WIDGET_CLASSES: &[&str] = &["ArgusTaskbarMonitor"];
+
+pub struct Taskbar {
+    pub hwnd: isize,
+    pub tray_hwnd: isize,
+    pub app_list_hwnd: isize,
+    pub app_list_xaml: Option<AppListXaml>,
+    /// The measurements the applied region was built from.
+    pub m: Measured,
+    /// Rebuild the region on the next tick even if nothing moved.
+    pub ignored: bool,
+    /// Simple-mode autohide has faded this taskbar out.
+    pub hidden: bool,
+    pub dynamic: DynamicState,
+    pub simple: SimpleState,
+    /// We applied a region and expect the window to still have one.
+    pub region_applied: bool,
+    pub region_lost_count: u32,
+    pub region_lost_logged_at: Option<Instant>,
+}
+
+impl Taskbar {
+    fn new(hwnd: isize, tray_hwnd: isize, app_list_hwnd: isize, is_secondary: bool, with_uia: bool) -> Self {
+        let m = Measured {
+            taskbar: win::window_rect(hwnd),
+            app_list: win::window_rect(app_list_hwnd),
+            tray: win::window_rect(tray_hwnd),
+            guest: guest_widget_rect(hwnd),
+            scale: win::scale_factor(hwnd),
+            is_secondary,
+            has_tray: tray_hwnd != 0,
+        };
+        Self {
+            hwnd,
+            tray_hwnd,
+            app_list_hwnd,
+            app_list_xaml: if with_uia { AppListXaml::new(hwnd) } else { None },
+            m,
+            // A freshly found taskbar gets its region on the next tick.
+            ignored: true,
+            hidden: false,
+            dynamic: DynamicState::default(),
+            simple: SimpleState::default(),
+            region_applied: false,
+            region_lost_count: 0,
+            region_lost_logged_at: None,
+        }
+    }
+
+    /// Fresh rects for this taskbar. The app list comes from the XAML tree
+    /// when that answers, else from the legacy window.
+    pub fn measure(&self) -> Measured {
+        let mut app_list = win::window_rect(self.app_list_hwnd);
+        if let Some(r) = self.app_list_xaml.as_ref().and_then(|x| x.rect()) {
+            if r.width() > 0 {
+                app_list = r;
+            }
+        }
+        Measured {
+            taskbar: win::window_rect(self.hwnd),
+            app_list,
+            tray: win::window_rect(self.tray_hwnd),
+            guest: guest_widget_rect(self.hwnd),
+            ..self.m
+        }
+    }
+}
+
+/// Rect of a visible guest widget on this taskbar, or zeros.
+pub fn guest_widget_rect(taskbar: isize) -> Rect {
+    for class in GUEST_WIDGET_CLASSES {
+        let guest = win::find_child(taskbar, 0, class);
+        if guest != 0 && win::is_visible(guest) {
+            let r = win::window_rect(guest);
+            if r.right > r.left && r.bottom > r.top {
+                return r;
+            }
+        }
+    }
+    Rect::default()
+}
+
+pub fn main_taskbar() -> isize {
+    win::find_child(0, 0, "Shell_TrayWnd")
+}
+
+pub fn secondary_taskbars() -> Vec<isize> {
+    let mut list = Vec::new();
+    let mut previous = 0;
+    loop {
+        let current = win::find_child(0, previous, "Shell_SecondaryTrayWnd");
+        if current == 0 {
+            return list;
+        }
+        list.push(current);
+        previous = current;
+    }
+}
+
+/// Finds every taskbar and its parts. Read-only: changes nothing on them.
+/// Empty when Explorer's main taskbar does not exist right now.
+pub fn discover(is_windows11: bool, with_uia: bool) -> Vec<Taskbar> {
+    let main = main_taskbar();
+    if main == 0 {
+        return Vec::new();
+    }
+    let tray = win::find_child(main, 0, "TrayNotifyWnd");
+    let rebar = win::find_child(main, 0, "ReBarWindow32");
+    let app_list = if rebar != 0 { win::find_child(rebar, 0, "MSTaskSwWClass") } else { 0 };
+    let mut taskbars = vec![Taskbar::new(main, tray, app_list, false, with_uia)];
+
+    for secondary in secondary_taskbars() {
+        let tray = if is_windows11 {
+            // The second XAML island of a secondary taskbar is its tray / clock.
+            let bridge = "Windows.UI.Composition.DesktopWindowContentBridge";
+            let first = win::find_child(secondary, 0, bridge);
+            if first != 0 {
+                win::find_child(secondary, first, bridge)
+            } else {
+                0
+            }
+        } else {
+            win::find_child(secondary, 0, "TrayNotifyWnd")
+        };
+        // Windows 11 22H2 has several WorkerW children; one holds the app list.
+        let mut app_list = 0;
+        let mut worker = win::find_child(secondary, 0, "WorkerW");
+        while worker != 0 {
+            app_list = win::find_child(worker, 0, "MSTaskListWClass");
+            if app_list != 0 {
+                break;
+            }
+            worker = win::find_child(secondary, worker, "WorkerW");
+        }
+        taskbars.push(Taskbar::new(secondary, tray, app_list, true, with_uia));
+    }
+    taskbars
+}
+
+/// True when the set of taskbars is no longer the one we discovered.
+pub fn count_or_handle_changed(count: usize, main: isize) -> bool {
+    let current_main = main_taskbar();
+    if current_main == 0 {
+        return false;
+    }
+    current_main != main || 1 + secondary_taskbars().len() != count
+}
+
+/// The rounded rectangles that make up this taskbar's region for the given
+/// measurements, plus whether the simple builder was used.
+pub fn region_parts(settings: &Settings, m: &Measured, visible: Visible) -> (Vec<RoundRect>, bool) {
+    if geometry::uses_simple_region(settings, m) {
+        (vec![geometry::simple_region(settings, m)], true)
+    } else {
+        (geometry::dynamic_region(settings, m, visible), false)
+    }
+}
+
+fn after_region_change(hwnd: isize, settings: &Settings) {
+    if settings.composition_compat && settings.ttb_running {
+        win::notify_translucenttb(hwnd);
+    }
+}
+
+/// Applies the region for `tb.m` to the taskbar window.
+pub fn apply(tb: &Taskbar, settings: &Settings) -> bool {
+    let (parts, _) = region_parts(settings, &tb.m, tb.dynamic.visible);
+    let ok = win::apply_region(tb.hwnd, &parts);
+    after_region_change(tb.hwnd, settings);
+    ok
+}
+
+/// Puts a taskbar window back the way Explorer made it: no region, full
+/// alpha, not layered, taking clicks.
+pub fn reset(hwnd: isize, settings: &Settings) {
+    win::clear_region(hwnd);
+    win::set_alpha(hwnd, 255);
+    win::remove_ex_style(hwnd, win::LAYERED);
+    win::remove_ex_style(hwnd, win::CLICK_THROUGH);
+    after_region_change(hwnd, settings);
+}
+
+/// Resets every taskbar that exists right now, without relying on earlier
+/// discovery. Used on exit.
+pub fn reset_all(settings: &Settings) {
+    let main = main_taskbar();
+    if main != 0 {
+        reset(main, settings);
+    }
+    for secondary in secondary_taskbars() {
+        reset(secondary, settings);
+    }
+}
+
+/// "Fill on maximise": drop the region while a maximised window (or the task
+/// switcher, if enabled) is on this taskbar's monitor.
+pub fn should_be_filled(hwnd: isize, settings: &Settings) -> bool {
+    if !settings.fill_on_maximise {
+        return false;
+    }
+    if settings.fill_on_task_switch && win::task_switcher_open() {
+        return true;
+    }
+    win::monitor_has_maximised_window(hwnd)
+}
