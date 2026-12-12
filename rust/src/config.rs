@@ -6,10 +6,15 @@ use std::time::SystemTime;
 
 use crate::settings::Settings;
 
-/// `%LOCALAPPDATA%\rtb.json`, the file the unpackaged C# version uses.
+/// Where the settings file is when `--config` does not say: in the package's
+/// roaming folder when running from the MSIX package, otherwise
+/// `%LOCALAPPDATA%\rtb.json`. Both are where the C# version kept it.
 pub fn default_path() -> PathBuf {
     let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_default();
-    base.join("rtb.json")
+    match crate::package::family_name() {
+        Some(family) => crate::package::roaming_dir(&base, &family).join("rtb.json"),
+        None => base.join("rtb.json"),
+    }
 }
 
 /// Loads the settings file. A missing or empty file is created with the

@@ -35,7 +35,7 @@ const CMD_SETTINGS: usize = 5;
 
 const SETTINGS_EXE: &str = "roundedtb-settings.exe";
 
-static ICON_FILE: &[u8] = include_bytes!("../../RoundedTB/RoundedTB.ico");
+static ICON_FILE: &[u8] = include_bytes!("../assets/RoundedTB.ico");
 
 struct Tray {
     shared: Arc<Shared>,

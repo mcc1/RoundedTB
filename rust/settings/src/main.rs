@@ -191,15 +191,12 @@ fn apply(ui: &SettingsWindow, state: &mut State) {
 
     let wanted = ui.get_run_at_startup();
     if wanted != state.startup_applied {
-        let result = if wanted {
-            match core_exe().filter(|p| p.exists()) {
-                Some(exe) => {
-                    startup::enable(&startup::command_line(&exe, &state.config_path, &config::default_path()))
-                }
-                None => Err(t.core_exe_missing.into()),
-            }
-        } else {
-            startup::disable()
+        let command = core_exe()
+            .filter(|p| p.exists())
+            .map(|exe| startup::command_line(&exe, &state.config_path, &config::default_path()));
+        let result = match command {
+            Some(command) => startup::set(wanted, &command, t.startup_blocked),
+            None => Err(t.core_exe_missing.into()),
         };
         match result {
             Ok(()) => state.startup_applied = wanted,
@@ -261,7 +258,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let ui = SettingsWindow::new()?;
     ui.set_config_path(config_path.display().to_string().into());
 
-    let startup_on = startup::registered().is_some();
+    let startup_on = startup::is_on();
     let settings = match config::load(&config_path, true) {
         Ok(settings) => settings,
         Err(e) => {

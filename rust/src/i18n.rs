@@ -106,6 +106,7 @@ pub struct Strings {
     pub load_error_title: &'static str,
     pub load_error_hint: &'static str,
     pub core_exe_missing: &'static str,
+    pub startup_blocked: &'static str,
     // Tray menu
     pub tray_simple_mode: &'static str,
     pub tray_dynamic_mode: &'static str,
@@ -161,6 +162,7 @@ pub static EN: Strings = Strings {
     load_error_title: "The settings file cannot be read",
     load_error_hint: "Fix or delete the file, then open this window again. Nothing has been changed.",
     core_exe_missing: "roundedtb.exe is not next to this program",
+    startup_blocked: "Windows has startup switched off for RoundedTB; turn it on in Settings > Apps > Startup",
     tray_simple_mode: "simple mode",
     tray_dynamic_mode: "dynamic mode",
     tray_settings: "Settings...",
@@ -215,6 +217,7 @@ pub static ZH_TW: Strings = Strings {
     load_error_title: "無法讀取設定檔",
     load_error_hint: "請修正或刪除該檔案後重新開啟此視窗. 目前沒有變更任何東西.",
     core_exe_missing: "找不到同一資料夾內的 roundedtb.exe",
+    startup_blocked: "Windows 已關閉 RoundedTB 的開機啟動; 請到 設定 > 應用程式 > 啟動 開啟",
     tray_simple_mode: "簡單模式",
     tray_dynamic_mode: "動態模式",
     tray_settings: "設定...",

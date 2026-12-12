@@ -6,5 +6,6 @@ pub mod autohide;
 pub mod config;
 pub mod geometry;
 pub mod i18n;
+pub mod package;
 pub mod settings;
 pub mod startup;

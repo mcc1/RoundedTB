@@ -1,5 +1,6 @@
-//! "Run at startup": a value under the current user's `Run` key. Named
-//! differently from the C# version's so neither touches the other's entry.
+//! "Run at startup". From the MSIX package this is the package's startup
+//! task; otherwise a value under the current user's `Run` key, named
+//! differently from the old C# version's so neither touches the other's.
 
 use std::ffi::c_void;
 use std::path::Path;
@@ -103,5 +104,27 @@ mod tests {
             command_line(exe, other, default),
             r#""C:\My Apps\roundedtb.exe" --config "D:\cfg dir\rtb.json""#
         );
+    }
+}
+
+/// Whether the program is set to run at sign-in, whichever way applies.
+pub fn is_on() -> bool {
+    if crate::package::family_name().is_some() {
+        crate::package::startup_enabled()
+    } else {
+        registered().is_some()
+    }
+}
+
+/// Sets run-at-sign-in. `command` is what the `Run` key gets when not
+/// packaged; `blocked` is the message when Windows refuses to enable the
+/// package's startup task.
+pub fn set(on: bool, command: &str, blocked: &str) -> Result<(), String> {
+    if crate::package::family_name().is_some() {
+        crate::package::set_startup(on, blocked)
+    } else if on {
+        enable(command)
+    } else {
+        disable()
     }
 }
