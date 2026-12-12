@@ -40,6 +40,25 @@ fn segment_layout(settings: &mut Settings, segment: i32) -> &mut SegmentSettings
     }
 }
 
+/// The on/off switch of a segment: the app list (0) cannot be switched off.
+fn segment_shown(settings: &mut Settings, segment: i32) -> Option<&mut bool> {
+    match segment {
+        1 => Some(&mut settings.show_tray),
+        2 => Some(&mut settings.show_widgets),
+        3 => Some(&mut settings.show_secondary_clock),
+        _ => None,
+    }
+}
+
+/// The width setting of a segment; only the widgets and the clock have one.
+fn segment_width(settings: &mut Settings, segment: i32) -> Option<&mut i32> {
+    match segment {
+        2 => Some(&mut settings.widgets_width),
+        3 => Some(&mut settings.clock_width),
+        _ => None,
+    }
+}
+
 /// The layout the shape controls are showing right now.
 fn current_layout(state: &mut State) -> &mut SegmentSettings {
     if state.settings.is_dynamic {
@@ -70,17 +89,18 @@ fn strings_model(items: &[&str]) -> ModelRc<SharedString> {
 fn push_text(ui: &SettingsWindow, t: &Strings) {
     ui.set_t(Tr {
         window_title: t.window_title.into(),
+        tab_appearance: t.tab_appearance.into(),
+        tab_behaviour: t.tab_behaviour.into(),
+        tab_general: t.tab_general.into(),
         mode: t.mode.into(),
         mode_simple: t.mode_simple.into(),
         mode_simple_hint: t.mode_simple_hint.into(),
         mode_dynamic: t.mode_dynamic.into(),
         mode_dynamic_hint: t.mode_dynamic_hint.into(),
-        segments: t.segments.into(),
-        segment_tray: t.segment_tray.into(),
-        segment_widgets: t.segment_widgets.into(),
-        segment_clock: t.segment_clock.into(),
+        segment: t.segment.into(),
+        show_segment: t.show_segment.into(),
+        clock_hint: t.clock_hint.into(),
         width: t.width.into(),
-        shape: t.shape.into(),
         corner_radius: t.corner_radius.into(),
         margins: t.margins.into(),
         top: t.top.into(),
@@ -91,13 +111,13 @@ fn push_text(ui: &SettingsWindow, t: &Strings) {
         timing: t.timing.into(),
         hover_before_showing: t.hover_before_showing.into(),
         wait_before_hiding: t.wait_before_hiding.into(),
-        other: t.other.into(),
         fill_on_maximise: t.fill_on_maximise.into(),
         fill_on_task_switch: t.fill_on_task_switch.into(),
         translucenttb: t.translucenttb.into(),
         run_at_startup: t.run_at_startup.into(),
         language: t.language.into(),
         revert: t.revert.into(),
+        settings_file: t.settings_file.into(),
         open_settings_file: t.open_settings_file.into(),
         autosave_note: t.autosave_note.into(),
         load_error_title: t.load_error_title.into(),
@@ -111,6 +131,13 @@ fn push_text(ui: &SettingsWindow, t: &Strings) {
 }
 
 fn push_layout(ui: &SettingsWindow, state: &mut State) {
+    let segment = state.segment;
+    let shown = segment_shown(&mut state.settings, segment).map(|v| *v);
+    let width = segment_width(&mut state.settings, segment).map(|v| *v);
+    ui.set_segment_has_switch(shown.is_some());
+    ui.set_segment_shown(shown.unwrap_or(true));
+    ui.set_segment_has_width(width.is_some());
+    ui.set_segment_width(width.unwrap_or(0));
     let layout = current_layout(state).clone();
     ui.set_radius(layout.corner_radius as f32);
     ui.set_margin_top(layout.margin_top);
@@ -127,11 +154,6 @@ fn push(ui: &SettingsWindow, state: &mut State) {
     push_text(ui, Lang::resolve(&s.language).strings());
     ui.set_is_dynamic(s.is_dynamic);
     ui.set_segment(state.segment);
-    ui.set_show_tray(s.show_tray);
-    ui.set_show_widgets(s.show_widgets);
-    ui.set_show_clock(s.show_secondary_clock);
-    ui.set_widgets_width(s.widgets_width);
-    ui.set_clock_width(s.clock_width);
     ui.set_reveal_ms(s.hover_reveal_delay_ms as f32);
     ui.set_hide_ms(s.hover_hide_delay_ms as f32);
     ui.set_fill_on_maximise(s.fill_on_maximise);
@@ -146,11 +168,6 @@ fn push(ui: &SettingsWindow, state: &mut State) {
 /// Reads what the controls say back into `state`.
 fn pull(ui: &SettingsWindow, state: &mut State) {
     let s = &mut state.settings;
-    s.show_tray = ui.get_show_tray();
-    s.show_widgets = ui.get_show_widgets();
-    s.show_secondary_clock = ui.get_show_clock();
-    s.widgets_width = ui.get_widgets_width();
-    s.clock_width = ui.get_clock_width();
     s.hover_reveal_delay_ms = ui.get_reveal_ms().round() as i32;
     s.hover_hide_delay_ms = ui.get_hide_ms().round() as i32;
     s.fill_on_maximise = ui.get_fill_on_maximise();
@@ -159,6 +176,15 @@ fn pull(ui: &SettingsWindow, state: &mut State) {
     let index = ui.get_language_index();
     if index != language_index(&s.language) {
         s.language = language_setting(index);
+    }
+    if state.settings.is_dynamic {
+        let segment = state.segment;
+        if let Some(shown) = segment_shown(&mut state.settings, segment) {
+            *shown = ui.get_segment_shown();
+        }
+        if let Some(width) = segment_width(&mut state.settings, segment) {
+            *width = ui.get_segment_width();
+        }
     }
     let layout = current_layout(state);
     layout.corner_radius = ui.get_radius().round() as i32;
@@ -227,6 +253,13 @@ fn open_in_notepad(path: &std::path::Path) {
 #[cfg(feature = "screenshot")]
 fn screenshot_then_quit(ui: &SettingsWindow) {
     let Ok(path) = std::env::var("RTB_SCREENSHOT_TO") else { return };
+    // Which page and segment to show in the picture.
+    if let Some(tab) = std::env::var("RTB_SCREENSHOT_TAB").ok().and_then(|v| v.parse().ok()) {
+        ui.set_current_tab(tab);
+    }
+    if let Some(segment) = std::env::var("RTB_SCREENSHOT_SEGMENT").ok().and_then(|v| v.parse().ok()) {
+        ui.invoke_segment_picked(segment);
+    }
     let weak = ui.as_weak();
     slint::Timer::single_shot(std::time::Duration::from_millis(800), move || {
         if let Some(ui) = weak.upgrade() {
@@ -361,6 +394,18 @@ mod tests {
         assert_eq!(settings.dynamic_secondary_clock_layout.corner_radius, 1);
         assert_eq!(settings.dynamic_app_list_layout.margin_left, 4);
         assert_eq!(settings.dynamic_widgets_layout, SegmentSettings::uniform(7, 3));
+    }
+
+    #[test]
+    fn only_some_segments_have_a_switch_or_a_width() {
+        let mut settings = Settings::defaults(true);
+        assert!(segment_shown(&mut settings, 0).is_none());
+        assert!(segment_width(&mut settings, 0).is_none());
+        assert!(segment_width(&mut settings, 1).is_none());
+        *segment_shown(&mut settings, 1).unwrap() = false;
+        *segment_width(&mut settings, 3).unwrap() = 222;
+        assert!(!settings.show_tray);
+        assert_eq!(settings.clock_width, 222);
     }
 
     #[test]
