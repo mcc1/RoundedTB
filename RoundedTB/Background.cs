@@ -103,6 +103,14 @@ namespace RoundedTB
                     break;
                 case 2: // Tray — already screen coords on the Taskbar struct.
                     rect = tb.TrayRect;
+                    // A guest widget sitting right before the tray shares the tray's
+                    // segment (Taskbar.UpdateDynamicTaskbar), so hovering it counts too.
+                    if (tb.GuestRect.Right > tb.GuestRect.Left
+                        && tb.GuestRect.Left < rect.Left
+                        && rect.Left - tb.GuestRect.Right <= 16 * tb.ScaleFactor)
+                    {
+                        rect.Left = tb.GuestRect.Left;
+                    }
                     break;
                 case 3: // Widgets — leftmost WidgetsWidth pixels.
                     rect = new LocalPInvoke.RECT { Left = rect.Left, Top = rect.Top, Right = rect.Left + widgetsW, Bottom = rect.Bottom };
@@ -722,6 +730,7 @@ namespace RoundedTB
                                     taskbars[current].TaskbarRect = newTaskbar.TaskbarRect;
                                     taskbars[current].AppListRect = newTaskbar.AppListRect;
                                     taskbars[current].TrayRect = newTaskbar.TrayRect;
+                                    taskbars[current].GuestRect = newTaskbar.GuestRect;
                                     Taskbar.UpdateSimpleTaskbar(taskbars[current], settings);
                                 }
                                 else
@@ -732,6 +741,7 @@ namespace RoundedTB
                                         taskbars[current].TaskbarRect = newTaskbar.TaskbarRect;
                                         taskbars[current].AppListRect = newTaskbar.AppListRect;
                                         taskbars[current].TrayRect = newTaskbar.TrayRect;
+                                        taskbars[current].GuestRect = newTaskbar.GuestRect;
                                         Taskbar.UpdateDynamicTaskbar(taskbars[current], settings);
                                     }
                                 }

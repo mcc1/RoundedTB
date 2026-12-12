@@ -96,7 +96,15 @@ namespace RoundedTB
                 trayRectChanged = false;
             }
 
-            if (isDynamic && (taskbarRectChanged || appListRectChanged || trayRectChanged))
+            // A guest widget (see GetGuestWidgetRect) only matters in dynamic mode, where
+            // the region has to grow, shrink or move with it.
+            bool guestRectChanged =
+                currentTB.GuestRect.Left != newTB.GuestRect.Left ||
+                currentTB.GuestRect.Top != newTB.GuestRect.Top ||
+                currentTB.GuestRect.Right != newTB.GuestRect.Right ||
+                currentTB.GuestRect.Bottom != newTB.GuestRect.Bottom;
+
+            if (isDynamic && (taskbarRectChanged || appListRectChanged || trayRectChanged || guestRectChanged))
             {
                 return true;
             }
@@ -108,6 +116,36 @@ namespace RoundedTB
             {
                 return false;
             }
+        }
+
+        // Window classes of widgets that other programs host on the taskbar as child
+        // windows of Shell_TrayWnd / Shell_SecondaryTrayWnd. A child window is clipped to
+        // its parent's window region, so in dynamic mode these vanish unless the region
+        // includes them.
+        //   ArgusTaskbarMonitor - Argus' taskbar monitor (github.com/Ray-lea/Argus)
+        private static readonly string[] GuestWidgetClasses = { "ArgusTaskbarMonitor" };
+
+        /// <summary>
+        /// Finds a visible widget that another program hosts on the given taskbar.
+        /// </summary>
+        /// <returns>
+        /// The widget's rect in screen coordinates, or an all-zero rect when there is none.
+        /// </returns>
+        public static LocalPInvoke.RECT GetGuestWidgetRect(IntPtr taskbarHwnd)
+        {
+            foreach (string guestClass in GuestWidgetClasses)
+            {
+                IntPtr hwndGuest = LocalPInvoke.FindWindowExA(taskbarHwnd, IntPtr.Zero, guestClass, null);
+                if (hwndGuest != IntPtr.Zero
+                    && LocalPInvoke.IsWindowVisible(hwndGuest)
+                    && LocalPInvoke.GetWindowRect(hwndGuest, out LocalPInvoke.RECT rectGuest)
+                    && rectGuest.Right > rectGuest.Left
+                    && rectGuest.Bottom > rectGuest.Top)
+                {
+                    return rectGuest;
+                }
+            }
+            return new LocalPInvoke.RECT();
         }
 
         /// <summary>
@@ -142,7 +180,8 @@ namespace RoundedTB
                 AppListHwnd = appListHwnd,
                 TaskbarRect = taskbarRectCheck,
                 TrayRect = trayRectCheck,
-                AppListRect = appListRectCheck
+                AppListRect = appListRectCheck,
+                GuestRect = GetGuestWidgetRect(taskbarHwnd)
             };
         }
 
@@ -221,6 +260,7 @@ namespace RoundedTB
             IntPtr trayRegion = IntPtr.Zero;
             IntPtr widgetsRegion = IntPtr.Zero;
             IntPtr clockRegion = IntPtr.Zero;
+            IntPtr guestRegion = IntPtr.Zero;
             try
             {
                 int centredDistanceFromEdge = 0;
@@ -364,11 +404,42 @@ namespace RoundedTB
                     LocalPInvoke.CombineRgn(workingRegion, clockRegion, workingRegion, 2);
                 }
 
+                // A widget another program hosts on the taskbar (Argus' taskbar monitor) is a
+                // child window of the taskbar, so it only shows where the region lets it.
+                // Next to the tray it joins the tray's segment; anywhere else, or with the
+                // tray segment turned off, it gets a segment of its own shaped like the
+                // tray's. Either way it follows the tray's autohide state.
+                bool hasGuest = taskbar.GuestRect.Right > taskbar.GuestRect.Left && taskbar.DynTrayVisible;
+                int guestLeft = taskbar.GuestRect.Left - taskbar.TaskbarRect.Left;
+                int guestRight = taskbar.GuestRect.Right - taskbar.TaskbarRect.Left;
+                int guestPadding = Convert.ToInt32(6 * taskbar.ScaleFactor);
+                int trayRegionLeft = (taskbar.TrayRect.Left - taskbar.TaskbarRect.Left) - trayEffectiveRegion.Left;
+                bool showTraySegment = settings.ShowTray && taskbar.TrayHwnd != IntPtr.Zero && taskbar.DynTrayVisible;
+                bool guestJoinsTray = hasGuest && showTraySegment
+                    && guestLeft < trayRegionLeft
+                    && guestRight + (2 * guestPadding) >= trayRegionLeft;
+                if (guestJoinsTray)
+                {
+                    trayRegionLeft = Math.Max(0, guestLeft - guestPadding);
+                }
+                else if (hasGuest)
+                {
+                    guestRegion = LocalPInvoke.CreateRoundRectRgn(
+                        Math.Max(0, guestLeft - guestPadding),
+                        trayEffectiveRegion.Top,
+                        guestRight + guestPadding + 1,
+                        trayEffectiveRegion.Height,
+                        trayEffectiveRegion.CornerRadius,
+                        trayEffectiveRegion.CornerRadius
+                        );
+                    LocalPInvoke.CombineRgn(workingRegion, guestRegion, workingRegion, 2);
+                }
+
                 // If the user has it enabled and the tray handle isn't null, create a region for the system tray and merge it with the taskbar region
-                if (settings.ShowTray && taskbar.TrayHwnd != IntPtr.Zero && taskbar.DynTrayVisible)
+                if (showTraySegment)
                 {
                     trayRegion = LocalPInvoke.CreateRoundRectRgn(
-                        (taskbar.TrayRect.Left - taskbar.TaskbarRect.Left) - trayEffectiveRegion.Left,
+                        trayRegionLeft,
                         trayEffectiveRegion.Top,
                         trayEffectiveRegion.Width,
                         trayEffectiveRegion.Height,
@@ -409,6 +480,7 @@ namespace RoundedTB
             finally
             {
                 LocalPInvoke.DeleteObject(clockRegion);
+                LocalPInvoke.DeleteObject(guestRegion);
                 LocalPInvoke.DeleteObject(widgetsRegion);
                 LocalPInvoke.DeleteObject(trayRegion);
                 LocalPInvoke.DeleteObject(workingRegion);
