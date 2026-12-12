@@ -37,6 +37,7 @@ struct Worker {
     taskbars: Vec<Taskbar>,
     started: Instant,
     infrequent: u32,
+    heartbeat: u32,
     config_modified: Option<SystemTime>,
     last_any_autohide: Option<bool>,
 }
@@ -53,6 +54,7 @@ pub fn run(shared: Arc<Shared>) {
         taskbars: Vec::new(),
         started: Instant::now(),
         infrequent: 0,
+        heartbeat: 0,
         last_any_autohide: None,
     };
     worker.settings.ttb_running = win::translucenttb_running();
@@ -134,6 +136,12 @@ impl Worker {
     fn tick(&mut self) {
         // Things that only need doing about once a second.
         self.infrequent += 1;
+        self.heartbeat += 1;
+        if self.heartbeat >= 6000 {
+            // Every ~10 minutes, so the log shows until when the loop was alive.
+            self.heartbeat = 0;
+            info!("Still running");
+        }
         if self.infrequent >= 10 {
             self.infrequent = 0;
             for tb in &mut self.taskbars {

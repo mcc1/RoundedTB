@@ -119,6 +119,18 @@ fn main() {
     }
 
     log::init();
+    // A panic must leave a trace: this is a windowless program, so without
+    // this it would just vanish. The poll loop catches its own panics; one on
+    // the tray thread ends the process, so put the taskbar back first.
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        warn!("PANIC on thread {:?}: {info}", thread::current().name().unwrap_or("?"));
+        if thread::current().name() == Some("main") {
+            taskbar::reset_all(&settings::Settings::defaults(true));
+            warn!("Taskbars reset after a panic on the tray thread");
+        }
+        default_hook(info);
+    }));
     let Some(_instance_lock) = win::acquire_instance_lock() else {
         info!("Another RoundedTB is already running; not starting");
         message_box("RoundedTB is already running.\n\nExit the other one first (the C# and Rust versions share one lock so they never both shape the taskbar).");
@@ -148,10 +160,13 @@ fn main() {
 
     let worker = {
         let shared = shared.clone();
-        thread::spawn(move || {
-            worker::run(shared);
-            WORKER_DONE.store(true, Ordering::SeqCst);
-        })
+        thread::Builder::new()
+            .name("poll".into())
+            .spawn(move || {
+                worker::run(shared);
+                WORKER_DONE.store(true, Ordering::SeqCst);
+            })
+            .expect("cannot start the poll thread")
     };
 
     tray::run(shared.clone());
