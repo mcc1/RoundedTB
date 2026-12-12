@@ -2,14 +2,19 @@
 name = "roundedtb-settings"
 version = "0.1.0"
 edition = "2021"
-description = "Settings window for the Rust port of RoundedTB"
 license = "GPL-3.0-only"
+description = "Settings window for the Rust port of RoundedTB, built with Slint"
 
 [dependencies]
 roundedtb = { path = ".." }
-eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts"] }
+# Slint is used under its GPLv3 licence, which matches this repository's.
+slint = "1.19"
+image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+
+[build-dependencies]
+slint-build = "1.19"
 
 [features]
-# Development only: with EFRAME_SCREENSHOT_TO=<file.png> set, save a picture of
-# the window after a couple of frames and exit.
-screenshot = ["eframe/__screenshot"]
+# Development only: with RTB_SCREENSHOT_TO=<file.png> set, save a picture of
+# the window shortly after it opens and exit.
+screenshot = ["dep:image"]

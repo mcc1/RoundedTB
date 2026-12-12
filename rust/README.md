@@ -5,8 +5,8 @@ version in `../RoundedTB` (rounded corners, margins and separate segments for
 the Windows taskbar) as one small exe with no settings window.
 
 Status: the tray program has run on a real desktop (main taskbar, dynamic
-mode). The settings window has been opened and used once; its current look has
-only been checked from screenshots. Tracking issue: mcc1/RoundedTB#15.
+mode). The settings window (Slint) was chosen by the owner over an egui version;
+its behaviour has not been tested systematically. Tracking issue: mcc1/RoundedTB#15.
 
 ## Build
 
@@ -17,7 +17,7 @@ cargo test --workspace
 ```
 
 This builds `target\release\roundedtb.exe` (the tray program, about 0.5 MB)
-and `target\release\roundedtb-settings.exe` (the settings window, about 5 MB).
+and `target\release\roundedtb-settings.exe` (the settings window, about 11 MB).
 Keep the two next to each other. The C# project and `RoundedTB.sln`
 are untouched; both build side by side.
 
@@ -44,8 +44,9 @@ roundedtb.exe --verify [--config <path>]   read-only report, changes nothing
   window's Language box (the `Language` key: `en`, `zh-TW`, or absent) says
   otherwise. All text lives in `src/i18n.rs`; a new language is one more
   `Strings` value there.
-- The settings window follows the system's light / dark setting and uses
-  Segoe UI and Microsoft JhengHei from the Windows fonts folder.
+- The settings window is built with Slint in its Fluent (Windows 11) style
+  and follows the system's light / dark setting. An egui version was tried
+  first and dropped; it is in the history at commit 2c6d1bb.
 - Editing the file by hand works the same way. A file that does not parse
   is ignored and the previous settings stay.
 - Start it from Explorer or a shortcut, not from a terminal you are going to
@@ -77,11 +78,9 @@ right now. Run it while the C# version is running to check both agree:
 | `src/tray.rs` | Tray icon and menu. |
 | `src/verify.rs` | The `--verify` report. |
 | `src/i18n.rs` | Every user-visible string, per language. |
-| `settings/src/theme.rs` | Fonts, colours and spacing of the settings window. |
-| `settings-slint/` | The same settings window built with Slint (Fluent style), as a trial next to the egui one: `roundedtb-settings-slint.exe`. The tray menu still opens the egui one. |
 | `src/startup.rs` | The run-at-sign-in registry entry. |
-| `settings/src/ui.rs` | The settings window's contents (egui); drawn without a window in tests. |
-| `settings/src/main.rs` | The settings window: load, save on change, startup entry. |
+| `settings/ui/settings.slint` | The settings window's layout (Slint, Fluent style). No logic. |
+| `settings/src/main.rs` | The settings window's logic: load, show, save on change, startup entry. |
 
 ## Differences from the C# version
 
