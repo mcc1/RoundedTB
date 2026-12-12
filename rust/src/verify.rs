@@ -166,6 +166,19 @@ pub fn report(config_path: &Path) -> (String, bool) {
         }
         let _ = writeln!(out, "  tray     {}", rect_text(&m.tray));
         let _ = writeln!(out, "  guest    {}", rect_text(&m.guest));
+        // "Show segments on hover": what the cursor position means right now.
+        let cursor = win::cursor_pos();
+        let hover = match geometry::hover_segments(&m, cursor) {
+            Some((tray, widgets)) => format!("tray {}, widgets {}", if tray { "shown" } else { "hidden" }, if widgets { "shown" } else { "hidden" }),
+            None => "tray not located, switches left alone".to_string(),
+        };
+        let _ = writeln!(
+            out,
+            "  on hover ({}): cursor at {},{} -> {hover}",
+            if settings.is_dynamic && settings.show_segments_on_hover { "on" } else { "off in the settings" },
+            cursor.0,
+            cursor.1
+        );
 
         let (now_parts, simple) = taskbar::region_parts(&settings, &m, Visible::ALL);
         let _ = writeln!(
