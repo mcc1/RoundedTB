@@ -193,15 +193,39 @@ pub fn dynamic_region(settings: &Settings, m: &Measured, visible: Visible) -> Ve
     }
 
     // A plug-in is a child window of the taskbar, so it only shows where the
-    // region lets it. Each gets a piece shaped by the plug-in layout. Its
-    // sides sit 9 logical pixels out from the plug-in, less the margin, so a
-    // larger margin cuts in like on every other segment.
-    let g = &settings.dynamic_guest_layout;
-    let out_left = to_int((9 - g.margin_left) as f64 * s);
-    let out_right = to_int((9 - g.margin_right) as f64 * s);
-    let tray_region_left = (m.tray.left - tb.left) + tray.left;
+    // region lets it.
+    let mut tray_region_left = (m.tray.left - tb.left) + tray.left;
     let show_tray = settings.show_tray && m.has_tray && visible.tray;
-    if settings.show_guests && visible.guests {
+    if settings.guests_join_tray {
+        // Part of the tray segment: it starts at the leftmost plug-in of the
+        // row that leads up to the tray, with the tray's left margin applied
+        // there. One that sits elsewhere gets a piece of the tray's shape.
+        if show_tray {
+            let six = to_int(6.0 * s);
+            let mut row_start = m.tray.left - tb.left;
+            for guest in m.present_guests().rev() {
+                let (left, right) = (guest.left - tb.left, guest.right - tb.left);
+                if left < row_start && right + to_int(12.0 * s) >= row_start {
+                    row_start = left;
+                    tray_region_left = left + tray.left;
+                } else {
+                    parts.push(RoundRect {
+                        left: (left - six).max(0),
+                        top: tray.top,
+                        right: right + six + 1,
+                        bottom: tray.height,
+                        radius: tray.radius,
+                    });
+                }
+            }
+        }
+    } else if settings.show_guests && visible.guests {
+        // Each gets a piece shaped by the plug-in layout. Its sides sit 9
+        // logical pixels out from the plug-in, less the margin, so a larger
+        // margin cuts in like on every other segment.
+        let g = &settings.dynamic_guest_layout;
+        let out_left = to_int((9 - g.margin_left) as f64 * s);
+        let out_right = to_int((9 - g.margin_right) as f64 * s);
         // The piece to the right of the one being placed starts here; the
         // tray segment to begin with. A plug-in that comes within 6 logical
         // pixels of it reaches under its rounded corners, so the two read as
@@ -313,13 +337,14 @@ pub enum Segment {
 }
 
 /// Screen rect where a dynamic-mode segment is (or would be) for hover
-/// testing. A hidden segment answers only on a 2px strip at the bottom edge,
+/// testing, before plug-ins are taken into account (`segment_hovered` does
+/// that). A hidden segment answers only on a 2px strip at the bottom edge,
 /// which is how the user brings it back.
 pub fn segment_hover_rect(settings: &Settings, m: &Measured, segment: Segment, hidden: bool) -> Rect {
     let tb = m.taskbar;
     let widgets_w = to_int(settings.widgets_width as f64 * m.scale);
     let clock_w = to_int(settings.clock_width as f64 * m.scale);
-    let mut rect = match segment {
+    let rect = match segment {
         Segment::AppList => {
             // The middle of the taskbar, minus what widgets / tray / clock occupy.
             let mut left = tb.left;
@@ -335,9 +360,7 @@ pub fn segment_hover_rect(settings: &Settings, m: &Measured, segment: Segment, h
             }
             Rect::new(left, tb.top, right, tb.bottom)
         }
-        Segment::Tray => {
-            m.tray
-        }
+        Segment::Tray => m.tray,
         Segment::Widgets => Rect::new(tb.left, tb.top, tb.left + widgets_w, tb.bottom),
         Segment::Clock => Rect::new(tb.right - clock_w, tb.top, tb.right, tb.bottom),
         // From the first plug-in to the last; nothing when there are none.
@@ -346,23 +369,65 @@ pub fn segment_hover_rect(settings: &Settings, m: &Measured, segment: Segment, h
             _ => Rect::default(),
         },
     };
+    bottom_strip(rect, hidden)
+}
+
+fn bottom_strip(mut rect: Rect, hidden: bool) -> Rect {
     if hidden && rect.bottom > rect.top {
         rect.top = rect.bottom - 2;
     }
     rect
 }
 
+/// Whether the cursor is in the column of the taskbar a plug-in occupies.
+fn over_guest(m: &Measured, cursor: (i32, i32), hidden: bool) -> bool {
+    m.present_guests().any(|g| {
+        bottom_strip(Rect::new(g.left, m.taskbar.top, g.right, m.taskbar.bottom), hidden).contains(cursor.0, cursor.1)
+    })
+}
+
+/// Whether plug-ins have a place of their own on the taskbar with these
+/// settings (shown as their own segment, or as part of a tray that is on).
+fn guests_claim_their_place(settings: &Settings, m: &Measured) -> bool {
+    if settings.guests_join_tray {
+        settings.show_tray && m.has_tray
+    } else {
+        settings.show_guests
+    }
+}
+
+/// Whether the cursor counts as hovering `segment` for autohide. No point of
+/// the taskbar belongs to two segments: where a plug-in sits it is the
+/// plug-ins' (or the tray's, when they are part of it) and nobody else's, so
+/// hovering one segment never reveals another.
+pub fn segment_hovered(settings: &Settings, m: &Measured, segment: Segment, hidden: bool, cursor: (i32, i32)) -> bool {
+    let claimed = guests_claim_their_place(settings, m);
+    let joined = settings.guests_join_tray;
+    match segment {
+        Segment::Guests => claimed && !joined && over_guest(m, cursor, hidden),
+        Segment::Tray if claimed && joined => {
+            over_guest(m, cursor, hidden) || bottom_strip(m.tray, hidden).contains(cursor.0, cursor.1)
+        }
+        _ => {
+            !(claimed && over_guest(m, cursor, false))
+                && segment_hover_rect(settings, m, segment, hidden).contains(cursor.0, cursor.1)
+        }
+    }
+}
+
 /// `ShowSegmentsOnHover`: whether the tray and the widgets segment show
 /// right now, as (tray, widgets). Each shows only while the cursor is over
-/// where it sits: the tray window, and the first 168 logical pixels of the
-/// taskbar for the widgets. `None` while the tray has not been located, as
-/// in the C# version, which then leaves the saved switches alone.
-pub fn hover_segments(m: &Measured, cursor: (i32, i32)) -> Option<(bool, bool)> {
+/// where it sits: the tray window (and the plug-ins that are part of it), and
+/// the first 168 logical pixels of the taskbar for the widgets. `None` while
+/// the tray has not been located, as in the C# version, which then leaves
+/// the saved switches alone.
+pub fn hover_segments(settings: &Settings, m: &Measured, cursor: (i32, i32)) -> Option<(bool, bool)> {
     if m.tray.left == 0 {
         return None;
     }
     let widgets = Rect { right: m.taskbar.left + to_int(168.0 * m.scale), ..m.taskbar };
-    Some((m.tray.contains(cursor.0, cursor.1), widgets.contains(cursor.0, cursor.1)))
+    let tray = m.tray.contains(cursor.0, cursor.1) || (settings.guests_join_tray && over_guest(m, cursor, false));
+    Some((tray, widgets.contains(cursor.0, cursor.1) && !tray))
 }
 
 #[cfg(test)]
@@ -720,10 +785,10 @@ mod tests {
             has_tray: true,
             ..Measured::default()
         };
-        assert_eq!(hover_segments(&m, (4900, 1400)), Some((true, false)));
-        assert_eq!(hover_segments(&m, (100, 1400)), Some((false, true)));
-        assert_eq!(hover_segments(&m, (168, 1400)), Some((false, false)));
-        assert_eq!(hover_segments(&m, (2000, 700)), Some((false, false)));
+        assert_eq!(hover_segments(&Settings::defaults(true), &m, (4900, 1400)), Some((true, false)));
+        assert_eq!(hover_segments(&Settings::defaults(true), &m, (100, 1400)), Some((false, true)));
+        assert_eq!(hover_segments(&Settings::defaults(true), &m, (168, 1400)), Some((false, false)));
+        assert_eq!(hover_segments(&Settings::defaults(true), &m, (2000, 700)), Some((false, false)));
     }
 
     #[test]
@@ -735,14 +800,14 @@ mod tests {
             has_tray: true,
             ..Measured::default()
         };
-        assert_eq!(hover_segments(&m, (-1920 + 251, 1040)), Some((false, true)));
-        assert_eq!(hover_segments(&m, (-1920 + 252, 1040)), Some((false, false)));
+        assert_eq!(hover_segments(&Settings::defaults(true), &m, (-1920 + 251, 1040)), Some((false, true)));
+        assert_eq!(hover_segments(&Settings::defaults(true), &m, (-1920 + 252, 1040)), Some((false, false)));
     }
 
     #[test]
     fn hover_does_nothing_until_the_tray_is_found() {
         let m = Measured { taskbar: Rect { left: 0, top: 0, right: 100, bottom: 40 }, scale: 1.0, ..Measured::default() };
-        assert_eq!(hover_segments(&m, (10, 10)), None);
+        assert_eq!(hover_segments(&Settings::defaults(true), &m, (10, 10)), None);
     }
 
     #[test]
@@ -802,5 +867,115 @@ mod tests {
         let slots = Measured::guest_slots(found);
         assert_eq!(slots[0].left, 0);
         assert_eq!(slots[MAX_GUESTS - 1].left, (MAX_GUESTS as i32 - 1) * 100);
+    }
+
+    #[test]
+    fn plug_ins_that_join_the_tray_are_one_piece_with_it() {
+        let mut s = dynamic_settings();
+        s.guests_join_tray = true;
+        // None of this is used while they are part of the tray.
+        s.show_guests = false;
+        s.dynamic_guest_layout = SegmentSettings { corner_radius: 2, margin_top: 10, margin_left: 9, margin_bottom: 12, margin_right: 3, auto_hide: 1 };
+        let mut m = ultrawide();
+        m.guests = Measured::guest_slots(vec![Rect::new(4400, 1392, 4590, 1440), Rect::new(4600, 1392, 4796, 1440)]);
+        let parts = dynamic_region(&s, &m, Visible::ALL);
+        assert_eq!(parts.len(), 2);
+        assert_eq!(parts[1], RoundRect { left: 4400, top: 3, right: 5118, bottom: 46, radius: 7 });
+        // The tray's left margin now moves the edge beside the first plug-in.
+        s.dynamic_tray_layout.margin_left = 0;
+        assert_eq!(dynamic_region(&s, &m, Visible::ALL)[1].left, 4397);
+        // Hidden or switched off with the tray, whatever the plug-in state says.
+        assert_eq!(dynamic_region(&s, &m, Visible { tray: false, ..Visible::ALL }).len(), 1);
+        assert_eq!(dynamic_region(&s, &m, Visible { guests: false, ..Visible::ALL }).len(), 2);
+        s.show_tray = false;
+        assert_eq!(dynamic_region(&s, &m, Visible::ALL).len(), 1);
+    }
+
+    #[test]
+    fn a_joined_plug_in_away_from_the_tray_gets_a_piece_of_the_tray_shape() {
+        let mut s = dynamic_settings();
+        s.guests_join_tray = true;
+        s.dynamic_tray_layout.corner_radius = 11;
+        let mut m = ultrawide();
+        m.guests = Measured::guest_slots(vec![Rect::new(1000, 1392, 1200, 1440)]);
+        let parts = dynamic_region(&s, &m, Visible::ALL);
+        assert_eq!(parts[1], RoundRect { left: 994, top: 3, right: 1207, bottom: 46, radius: 11 });
+        assert_eq!(parts[2].left, 4800);
+    }
+
+    /// Every segment hides itself and the cursor walks the whole bottom edge:
+    /// at no point may it count as hovering two segments, or one would bring
+    /// another back.
+    #[test]
+    fn no_point_of_the_taskbar_belongs_to_two_segments() {
+        const ALL: [Segment; 5] = [Segment::AppList, Segment::Tray, Segment::Widgets, Segment::Clock, Segment::Guests];
+        let layouts: [Vec<Rect>; 4] = [
+            vec![],
+            vec![Rect::new(4600, 1392, 4796, 1440)],
+            vec![Rect::new(40, 1392, 150, 1440), Rect::new(4600, 1392, 4796, 1440)],
+            vec![Rect::new(1000, 1392, 1200, 1440), Rect::new(3000, 1392, 3100, 1440), Rect::new(4600, 1392, 4796, 1440)],
+        ];
+        for guests in layouts {
+            for bits in 0..64u8 {
+                let mut s = dynamic_settings();
+                s.show_tray = bits & 1 != 0;
+                s.show_widgets = bits & 2 != 0;
+                s.show_secondary_clock = bits & 4 != 0;
+                s.show_guests = bits & 8 != 0;
+                s.guests_join_tray = bits & 16 != 0;
+                let mut m = ultrawide();
+                m.is_secondary = bits & 32 != 0;
+                m.has_tray = !m.is_secondary;
+                if m.is_secondary {
+                    m.tray = Rect::default();
+                }
+                m.guests = Measured::guest_slots(guests.clone());
+                // Only segments that are switched on can be revealed.
+                let on = |seg: Segment| match seg {
+                    Segment::AppList => true,
+                    Segment::Tray => s.show_tray && m.has_tray,
+                    Segment::Widgets => s.show_widgets,
+                    Segment::Clock => s.show_secondary_clock && m.is_secondary,
+                    Segment::Guests => s.show_guests && !s.guests_join_tray,
+                };
+                for hidden in [false, true] {
+                    for x in (0..5120).step_by(3) {
+                        let over: Vec<Segment> = ALL
+                            .into_iter()
+                            .filter(|&seg| on(seg) && segment_hovered(&s, &m, seg, hidden, (x, 1439)))
+                            .collect();
+                        assert!(over.len() <= 1, "x={x} bits={bits:06b} hidden={hidden} guests={guests:?}: {over:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn hovering_a_plug_in_is_hovering_nothing_else() {
+        let s = dynamic_settings();
+        let mut m = ultrawide();
+        m.guests = Measured::guest_slots(vec![Rect::new(4600, 1392, 4796, 1440)]);
+        let at = (4700, 1400);
+        assert!(segment_hovered(&s, &m, Segment::Guests, false, at));
+        assert!(!segment_hovered(&s, &m, Segment::AppList, false, at));
+        assert!(!segment_hovered(&s, &m, Segment::Tray, false, at));
+        // Just left of it is the app list's again.
+        assert!(segment_hovered(&s, &m, Segment::AppList, false, (4599, 1400)));
+        // Switched off, the plug-in has no place and the app list takes it.
+        let mut off = s.clone();
+        off.show_guests = false;
+        assert!(segment_hovered(&off, &m, Segment::AppList, false, at));
+        assert!(!segment_hovered(&off, &m, Segment::Guests, false, at));
+        // Part of the tray: hovering it is hovering the tray.
+        let mut joined = s.clone();
+        joined.guests_join_tray = true;
+        assert!(segment_hovered(&joined, &m, Segment::Tray, false, at));
+        assert!(!segment_hovered(&joined, &m, Segment::Guests, false, at));
+        assert!(!segment_hovered(&joined, &m, Segment::AppList, false, at));
+        assert!(!segment_hovered(&joined, &m, Segment::Tray, true, at));
+        assert!(segment_hovered(&joined, &m, Segment::Tray, true, (4700, 1439)));
+        assert_eq!(hover_segments(&joined, &m, at), Some((true, false)));
+        assert_eq!(hover_segments(&s, &m, at), Some((false, false)));
     }
 }

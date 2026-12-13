@@ -53,7 +53,12 @@ fn candidates(settings: &Settings, m: &Measured) -> Vec<(String, Vec<RoundRect>)
         let mut shown = Vec::new();
         if visible.app_list { shown.push("app list") }
         if visible.tray && settings.show_tray { shown.push("tray") }
-        if visible.guests && settings.show_guests && m.present_guests().next().is_some() { shown.push("plug-ins") }
+        let has_guests = m.present_guests().next().is_some();
+        if settings.guests_join_tray {
+            if visible.tray && settings.show_tray && has_guests { shown.push("plug-ins (part of the tray)") }
+        } else if visible.guests && settings.show_guests && has_guests {
+            shown.push("plug-ins")
+        }
         if visible.widgets && settings.show_widgets { shown.push("widgets") }
         if visible.clock && settings.show_secondary_clock && m.is_secondary { shown.push("clock") }
         let name = if shown.is_empty() { "nothing".to_string() } else { shown.join(" + ") };
@@ -167,13 +172,18 @@ pub fn report(config_path: &Path) -> (String, bool) {
             let _ = writeln!(out, "           one UI Automation measurement takes {ms:.1} ms");
         }
         let _ = writeln!(out, "  tray     {}", rect_text(&m.tray));
-        let _ = writeln!(out, "  plug-in classes looked for: {}", settings.guest_window_classes.join(", "));
+        let _ = writeln!(
+            out,
+            "  plug-in classes looked for: {}{}",
+            settings.guest_window_classes.join(", "),
+            if settings.guests_join_tray { " (shown as part of the tray)" } else { "" }
+        );
         for guest in m.present_guests() {
             let _ = writeln!(out, "  plug-in  {}", rect_text(guest));
         }
         // "Show segments on hover": what the cursor position means right now.
         let cursor = win::cursor_pos();
-        let hover = match geometry::hover_segments(&m, cursor) {
+        let hover = match geometry::hover_segments(&settings, &m, cursor) {
             Some((tray, widgets)) => format!("tray {}, widgets {}", if tray { "shown" } else { "hidden" }, if widgets { "shown" } else { "hidden" }),
             None => "tray not located, switches left alone".to_string(),
         };

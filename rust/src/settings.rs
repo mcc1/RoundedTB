@@ -69,6 +69,9 @@ pub struct Settings {
     pub show_secondary_clock: bool,
     /// Dynamic mode: keep plug-ins (see `guest_window_classes`) visible.
     pub show_guests: bool,
+    /// Dynamic mode: plug-ins are part of the tray segment. They take its
+    /// shape, show and hide with it, and the plug-in layout is not used.
+    pub guests_join_tray: bool,
     /// Window classes of widgets other programs host on the taskbar as child
     /// windows. A child is clipped to its parent's region, so in dynamic
     /// mode they vanish unless the region includes them.
@@ -129,6 +132,7 @@ impl Settings {
             show_widgets: false,
             show_secondary_clock: false,
             show_guests: true,
+            guests_join_tray: false,
             guest_window_classes: vec![ARGUS_CLASS.to_string()],
             composition_compat: false,
             is_not_first_launch: false,
@@ -203,7 +207,7 @@ impl Settings {
                 || self.dynamic_tray_layout.auto_hide > 0
                 || self.dynamic_widgets_layout.auto_hide > 0
                 || self.dynamic_secondary_clock_layout.auto_hide > 0
-                || self.dynamic_guest_layout.auto_hide > 0
+                || (!self.guests_join_tray && self.dynamic_guest_layout.auto_hide > 0)
         } else {
             self.simple_taskbar_layout.auto_hide > 0
         }

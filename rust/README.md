@@ -100,6 +100,13 @@ shape and autohide setting shared by all of them.
   plug-in) reaches under that neighbour's rounded corners, so the two read as
   one block with no gap. It keeps its own shape, switch and autohide; a larger
   right margin pulls it apart again.
+- "Make them part of the tray" (`GuestsJoinTray`) draws the plug-ins that
+  lead up to the tray as one piece with it. They then take everything from
+  the tray segment: its switch, shape, margins and autohide, and hovering a
+  plug-in counts as hovering the tray. The plug-in controls are greyed out.
+- Where a plug-in sits, the cursor is over the plug-ins (or the tray, when
+  they are part of it) and no other segment, so revealing one hidden segment
+  never brings another one back.
 - Which windows count is the `GuestWindowClasses` list in `rtb.json`
   (`["ArgusTaskbarMonitor"]` to start with). To add another widget, find its
   window class with a tool such as Spy++ or WinSpy (it must be a child of

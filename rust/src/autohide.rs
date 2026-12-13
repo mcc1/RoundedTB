@@ -1,7 +1,7 @@
 //! Pure autohide decisions (port of `Background.ProcessAutohideTick` and
 //! friends). Time is passed in as milliseconds so this can be tested.
 
-use crate::geometry::{segment_hover_rect, Measured, Segment, Visible};
+use crate::geometry::{segment_hovered, Measured, Segment, Visible};
 use crate::settings::{Settings, AUTOHIDE_ALWAYS, AUTOHIDE_NEVER, AUTOHIDE_SHOW_ON_DESKTOP};
 
 /// Hover dwell state of one segment that hides itself. Each segment reveals
@@ -69,7 +69,8 @@ fn modes(settings: &Settings) -> [(Segment, i32); 5] {
         (Segment::Tray, settings.dynamic_tray_layout.auto_hide),
         (Segment::Widgets, settings.dynamic_widgets_layout.auto_hide),
         (Segment::Clock, settings.dynamic_secondary_clock_layout.auto_hide),
-        (Segment::Guests, settings.dynamic_guest_layout.auto_hide),
+        // Plug-ins that are part of the tray have no mode of their own.
+        (Segment::Guests, if settings.guests_join_tray { AUTOHIDE_NEVER } else { settings.dynamic_guest_layout.auto_hide }),
     ]
 }
 
@@ -118,7 +119,7 @@ pub fn dynamic_tick(
             continue;
         }
         let hidden = !is_visible(&state.visible, segment);
-        let hovered = segment_hover_rect(settings, m, segment, hidden).contains(cursor.0, cursor.1);
+        let hovered = segment_hovered(settings, m, segment, hidden, cursor);
         state.groups[i].update(hovered, now, reveal_ms, hide_ms);
         show[i] = should_show(mode, &state.groups[i], desktop);
     }
@@ -384,6 +385,49 @@ mod tests {
         assert!(dynamic_tick(&mut st, &s, &m, AWAY, false, 100));
         assert_eq!(st.visible, Visible::ALL);
         assert!(!dynamic_tick(&mut st, &s, &m, AWAY, false, 200));
+    }
+
+    #[test]
+    fn revealing_a_plug_in_leaves_the_app_list_hidden() {
+        let (mut s, mut m) = (settings(), measured());
+        s.dynamic_guest_layout.auto_hide = 1;
+        s.hover_reveal_delay_ms = 0;
+        s.hover_hide_delay_ms = 0;
+        m.guests = Measured::guest_slots(vec![Rect::new(4600, 1392, 4796, 1440)]);
+        let mut st = DynamicState::default();
+        dynamic_tick(&mut st, &s, &m, AWAY, false, 0);
+        assert!(!st.visible.guests && !st.visible.app_list);
+        dynamic_tick(&mut st, &s, &m, (4700, 1439), false, 100);
+        dynamic_tick(&mut st, &s, &m, (4700, 1400), false, 200);
+        assert!(st.visible.guests && !st.visible.app_list && st.visible.tray);
+        // And the other way round.
+        dynamic_tick(&mut st, &s, &m, BOTTOM_EDGE, false, 300);
+        assert!(!st.visible.guests && st.visible.app_list);
+    }
+
+    #[test]
+    fn plug_ins_that_are_part_of_the_tray_follow_the_tray() {
+        let (mut s, mut m) = (settings(), measured());
+        s.guests_join_tray = true;
+        s.dynamic_app_list_layout.auto_hide = 0;
+        s.dynamic_tray_layout.auto_hide = 1;
+        // Not used while joined.
+        s.dynamic_guest_layout.auto_hide = 2;
+        s.hover_reveal_delay_ms = 0;
+        s.hover_hide_delay_ms = 0;
+        m.guests = Measured::guest_slots(vec![Rect::new(4600, 1392, 4796, 1440)]);
+        assert!(!needs_desktop_check(&s));
+        let mut st = DynamicState::default();
+        dynamic_tick(&mut st, &s, &m, AWAY, false, 0);
+        assert!(!st.visible.tray);
+        // The bottom edge under the plug-in brings the tray back, and being
+        // over the plug-in keeps it.
+        dynamic_tick(&mut st, &s, &m, (4700, 1439), false, 100);
+        assert!(st.visible.tray);
+        dynamic_tick(&mut st, &s, &m, (4700, 1400), false, 200);
+        assert!(st.visible.tray);
+        dynamic_tick(&mut st, &s, &m, AWAY, false, 300);
+        assert!(!st.visible.tray);
     }
 
     #[test]

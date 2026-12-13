@@ -18,6 +18,9 @@ export struct Tr {
     show-segment: string,
     clock-hint: string,
     guests-hint: string,
+    guests-join-tray: string,
+    guests-join-tray-hint: string,
+    guests-joined-note: string,
     width: string,
     corner-radius: string,
     margins: string,
@@ -191,6 +194,7 @@ export component SettingsWindow inherits Window {
     in-out property <int> current-tab;
     // The segment being edited (dynamic mode) or the whole taskbar (simple).
     in-out property <bool> segment-shown;
+    in-out property <bool> guests-join-tray;
     in-out property <int> segment-width;
     in-out property <float> radius;
     in-out property <int> margin-top;
@@ -216,13 +220,15 @@ export component SettingsWindow inherits Window {
     callback open-file();
 
     // Shape controls are greyed out while the segment is switched off.
-    property <bool> shape-enabled: !root.is-dynamic || !root.segment-has-switch || root.segment-shown;
+    // Plug-ins that are part of the tray take everything from the tray.
+    property <bool> joined: root.is-dynamic && root.segment == 4 && root.guests-join-tray;
+    property <bool> shape-enabled: !root.joined && (!root.is-dynamic || !root.segment-has-switch || root.segment-shown);
 
     title: root.t.window-title;
     preferred-width: 640px;
-    preferred-height: 620px;
+    preferred-height: 676px;
     min-width: 600px;
-    min-height: 600px;
+    min-height: 656px;
     default-font-family: Typo.family;
     default-font-size: Typo.body;
     background: Palette.alternate-background;
@@ -280,15 +286,22 @@ export component SettingsWindow inherits Window {
                                 }
                             }
                         }
+                        if root.is-dynamic && root.segment == 4: Divider { }
+                        if root.is-dynamic && root.segment == 4: Row {
+                            label: root.t.guests-join-tray;
+                            hint: root.guests-join-tray ? root.t.guests-joined-note : root.t.guests-join-tray-hint;
+                            Mid { Switch { checked <=> root.guests-join-tray; toggled => { root.edited(); } } }
+                        }
                         if root.is-dynamic && root.segment-has-switch: Divider { }
                         if root.is-dynamic && root.segment-has-switch: Row {
                             label: root.t.show-segment;
+                            enabled: !root.joined;
                             hint: root.segment == 3 ? root.t.clock-hint : root.segment == 4 ? root.t.guests-hint : "";
                             if root.segment-has-width: Small { text: root.t.width; }
                             if root.segment-has-width: Mid {
                                 SpinBox { width: 130px; enabled: root.segment-shown; minimum: 0; maximum: 1000; value <=> root.segment-width; edited => { root.edited(); } }
                             }
-                            Mid { Switch { checked <=> root.segment-shown; toggled => { root.edited(); } } }
+                            Mid { Switch { enabled: !root.joined; checked <=> root.segment-shown; toggled => { root.edited(); } } }
                         }
                         if root.is-dynamic: Divider { }
                         Row {

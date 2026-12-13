@@ -86,6 +86,9 @@ pub struct Strings {
     pub clock: &'static str,
     pub guests: &'static str,
     pub guests_hint: &'static str,
+    pub guests_join_tray: &'static str,
+    pub guests_join_tray_hint: &'static str,
+    pub guests_joined_note: &'static str,
     pub corner_radius: &'static str,
     pub margins: &'static str,
     pub top: &'static str,
@@ -149,6 +152,9 @@ pub static EN: Strings = Strings {
     clock: "Secondary clock",
     guests: "Plug-ins",
     guests_hint: "Widgets other programs put on the taskbar, such as Argus",
+    guests_join_tray: "Make them part of the tray",
+    guests_join_tray_hint: "One piece with the tray: same shape, shown and hidden together",
+    guests_joined_note: "Using the tray's settings",
     corner_radius: "Corner radius",
     margins: "Margins",
     top: "Top",
@@ -211,6 +217,9 @@ pub static ZH_TW: Strings = Strings {
     clock: "副螢幕時鐘",
     guests: "插件",
     guests_hint: "其他程式放在工作列上的小工具, 例如 Argus",
+    guests_join_tray: "和系統匣算成一塊",
+    guests_join_tray_hint: "和系統匣連成一塊: 形狀相同, 一起顯示和隱藏",
+    guests_joined_note: "使用系統匣的設定",
     corner_radius: "圓角半徑",
     margins: "邊距",
     top: "上",
@@ -286,7 +295,7 @@ mod tests {
             s.window_title, s.mode_simple_hint, s.mode_dynamic_hint, s.autosave_note,
             s.load_error_hint, s.already_running, s.cannot_read_settings, s.fill_on_maximise,
             s.autohide_modes[1], s.core_exe_missing, s.clock_hint, s.startup_blocked,
-            s.mode_split_hint, s.segments_on_hover, s.segments_on_hover_hint, s.guests_hint,
+            s.mode_split_hint, s.segments_on_hover, s.segments_on_hover_hint, s.guests_hint, s.guests_join_tray, s.guests_join_tray_hint, s.guests_joined_note,
         ];
         for text in all {
             assert!(!text.contains(['，', '。', '：', '；', '（', '）', '「', '」']), "{text}");

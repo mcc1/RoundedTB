@@ -123,6 +123,9 @@ fn push_text(ui: &SettingsWindow, t: &Strings) {
         show_segment: t.show_segment.into(),
         clock_hint: t.clock_hint.into(),
         guests_hint: t.guests_hint.into(),
+        guests_join_tray: t.guests_join_tray.into(),
+        guests_join_tray_hint: t.guests_join_tray_hint.into(),
+        guests_joined_note: t.guests_joined_note.into(),
         width: t.width.into(),
         corner_radius: t.corner_radius.into(),
         margins: t.margins.into(),
@@ -185,6 +188,7 @@ fn push(ui: &SettingsWindow, state: &mut State) {
     ui.set_fill_on_maximise(s.fill_on_maximise);
     ui.set_fill_on_task_switch(s.fill_on_task_switch);
     ui.set_segments_on_hover(s.show_segments_on_hover);
+    ui.set_guests_join_tray(s.guests_join_tray);
     ui.set_translucenttb(s.composition_compat);
     ui.set_language_index(language_index(&s.language));
     ui.set_run_at_startup(state.startup_applied);
@@ -200,6 +204,7 @@ fn pull(ui: &SettingsWindow, state: &mut State) {
     s.fill_on_maximise = ui.get_fill_on_maximise();
     s.fill_on_task_switch = ui.get_fill_on_task_switch();
     s.show_segments_on_hover = ui.get_segments_on_hover();
+    s.guests_join_tray = ui.get_guests_join_tray();
     s.composition_compat = ui.get_translucenttb();
     let index = ui.get_language_index();
     if index != language_index(&s.language) {
