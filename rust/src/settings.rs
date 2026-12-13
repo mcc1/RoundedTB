@@ -149,9 +149,11 @@ impl Settings {
         let mut settings: Settings = serde_json::from_value(value)?;
         settings.migrate_legacy_autohide();
         if !has_guest_layout {
-            // Until this key existed, plug-ins were shaped like the tray and
-            // hid with it. Keep that for a file written before then.
-            settings.dynamic_guest_layout = settings.dynamic_tray_layout;
+            // Until this key existed, plug-ins were shaped like the tray, hid
+            // with it, and their piece reached a fixed 6 pixels past them
+            // (margin 3 here). Keep that for a file written before then.
+            settings.dynamic_guest_layout =
+                SegmentSettings { margin_left: 3, margin_right: 3, ..settings.dynamic_tray_layout };
         }
         Ok(settings)
     }
@@ -287,8 +289,10 @@ mod tests {
             r#"{"DynamicTrayLayout": {"CornerRadius": 11, "MarginTop": 4, "MarginLeft": 5, "MarginBottom": 6, "MarginRight": 7, "AutoHide": 2}}"#,
         )
         .unwrap();
-        assert_eq!(s.dynamic_guest_layout, s.dynamic_tray_layout);
-        assert_eq!(s.dynamic_guest_layout.auto_hide, 2);
+        assert_eq!(
+            s.dynamic_guest_layout,
+            SegmentSettings { corner_radius: 11, margin_top: 4, margin_left: 3, margin_bottom: 6, margin_right: 3, auto_hide: 2 }
+        );
         assert!(s.show_guests);
         assert_eq!(s.guest_window_classes, vec![ARGUS_CLASS.to_string()]);
     }

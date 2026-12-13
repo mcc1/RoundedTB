@@ -104,7 +104,8 @@ shape and autohide setting shared by all of them.
   `Shell_TrayWnd`) and add the class name to the list. Widgets drawn as a
   separate window on top of the taskbar need nothing and are not affected.
 - A settings file from before this existed keeps plug-ins looking as they
-  did: shaped like the tray, hiding with it.
+  did: the tray's corner radius, top and bottom margins and autohide, and
+  6 pixels of room on each side.
 
 ## Differences from the C# version
 
