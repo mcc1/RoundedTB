@@ -94,10 +94,12 @@ where the taskbar's region lets it, so RoundedTB gives each one a piece of the
 region. They are the "Plug-ins" segment in the settings window: one switch,
 shape and autohide setting shared by all of them.
 
-- A plug-in that sits right before the tray joins the tray's piece and takes
-  the tray's shape, so there is no gap between the two.
-- The piece reaches 9 pixels past the plug-in on each side, less the left /
-  right margin.
+- The piece's sides sit 9 pixels out from the plug-in, less the left / right
+  margin, so a larger margin cuts in as it does on every other segment.
+- A plug-in that comes within 6 pixels of the tray segment (or of the next
+  plug-in) reaches under that neighbour's rounded corners, so the two read as
+  one block with no gap. It keeps its own shape, switch and autohide; a larger
+  right margin pulls it apart again.
 - Which windows count is the `GuestWindowClasses` list in `rtb.json`
   (`["ArgusTaskbarMonitor"]` to start with). To add another widget, find its
   window class with a tool such as Spy++ or WinSpy (it must be a child of
@@ -108,6 +110,13 @@ shape and autohide setting shared by all of them.
   6 pixels of room on each side.
 
 ## Differences from the C# version
+
+- Segments that hide themselves each come back on their own when hovered.
+  The C# version brought back every segment with the same autohide setting
+  together.
+- A larger left margin on the tray segment cuts in, like every other margin.
+  In the C# version it made the segment wider. Files written before this
+  (no `LayoutRevision` key) are converted on load so nothing moves.
 
 - The settings window is a separate program and saves as you go (no Apply
   button). It follows changes made to the file while it is open (Win+F2, an

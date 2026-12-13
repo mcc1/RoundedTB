@@ -140,7 +140,8 @@ pub fn dynamic_region(settings: &Settings, m: &Measured, visible: Visible) -> Ve
 
     let app = effective(&settings.dynamic_app_list_layout, tb, s);
     let mut tray = effective(&settings.dynamic_tray_layout, tb, s);
-    // The tray gets 3 logical pixels of extra room on its left.
+    // How far the tray segment's left edge is cut in from the tray itself.
+    // At the default margin of 3 it sits right on it; less reaches outwards.
     tray.left = to_int(settings.dynamic_tray_layout.margin_left as f64 * s - 3.0 * s);
 
     if visible.app_list {
@@ -192,38 +193,43 @@ pub fn dynamic_region(settings: &Settings, m: &Measured, visible: Visible) -> Ve
     }
 
     // A plug-in is a child window of the taskbar, so it only shows where the
-    // region lets it. One that sits right before the tray joins the tray's
-    // segment, so no gap shows between them; any other gets a piece of its
-    // own, shaped by the plug-in layout. Going right to left lets a row of
-    // them join one after the other.
+    // region lets it. Each gets a piece shaped by the plug-in layout. Its
+    // sides sit 9 logical pixels out from the plug-in, less the margin, so a
+    // larger margin cuts in like on every other segment.
     let g = &settings.dynamic_guest_layout;
-    // The piece reaches 9 logical pixels past the plug-in, less the margin.
-    let pad_left = to_int((9 - g.margin_left).max(0) as f64 * s);
-    let pad_right = to_int((9 - g.margin_right).max(0) as f64 * s);
-    let mut tray_region_left = (m.tray.left - tb.left) - tray.left;
+    let out_left = to_int((9 - g.margin_left) as f64 * s);
+    let out_right = to_int((9 - g.margin_right) as f64 * s);
+    let tray_region_left = (m.tray.left - tb.left) + tray.left;
     let show_tray = settings.show_tray && m.has_tray && visible.tray;
-    let mut guest_parts = Vec::new();
     if settings.show_guests && visible.guests {
+        // The piece to the right of the one being placed starts here; the
+        // tray segment to begin with. A plug-in that comes within 6 logical
+        // pixels of it reaches under its rounded corners, so the two read as
+        // one block with no gap. Right to left, so a row of them chains.
+        let mut neighbour = show_tray.then_some((tray_region_left, tray.radius));
+        let mut guest_parts = Vec::new();
         for guest in m.present_guests().rev() {
-            let guest_left = guest.left - tb.left;
-            let guest_right = guest.right - tb.left;
-            let joins_tray = show_tray
-                && guest_left < tray_region_left
-                && guest_right + pad_right + pad_left >= tray_region_left;
-            if joins_tray {
-                tray_region_left = (guest_left - pad_left).max(0);
-            } else {
+            let left = (guest.left - tb.left - out_left).max(0);
+            let mut right = guest.right - tb.left + out_right + 1;
+            if let Some((start, radius)) = neighbour {
+                if left < start && right + to_int(6.0 * s) >= start {
+                    right = start + radius + 1;
+                }
+            }
+            let radius = to_int(g.corner_radius as f64 * s);
+            if right > left {
                 guest_parts.push(RoundRect {
-                    left: (guest_left - pad_left).max(0),
+                    left,
                     top: to_int(g.margin_top as f64 * s),
-                    right: guest_right + pad_right + 1,
+                    right,
                     bottom: to_int(tb.height() as f64 - g.margin_bottom as f64 * s) + 1,
-                    radius: to_int(g.corner_radius as f64 * s),
+                    radius,
                 });
             }
+            neighbour = Some((left, radius));
         }
+        parts.extend(guest_parts.into_iter().rev());
     }
-    parts.extend(guest_parts.into_iter().rev());
 
     if show_tray {
         parts.push(RoundRect {
@@ -330,14 +336,7 @@ pub fn segment_hover_rect(settings: &Settings, m: &Measured, segment: Segment, h
             Rect::new(left, tb.top, right, tb.bottom)
         }
         Segment::Tray => {
-            let mut rect = m.tray;
-            // Plug-ins right before the tray share the tray's segment.
-            for guest in m.present_guests().rev() {
-                if guest.left < rect.left && ((rect.left - guest.right) as f64) <= 16.0 * m.scale {
-                    rect.left = guest.left;
-                }
-            }
-            rect
+            m.tray
         }
         Segment::Widgets => Rect::new(tb.left, tb.top, tb.left + widgets_w, tb.bottom),
         Segment::Clock => Rect::new(tb.right - clock_w, tb.top, tb.right, tb.bottom),
@@ -533,13 +532,44 @@ mod tests {
     }
 
     #[test]
-    fn guest_next_to_the_tray_joins_the_tray_segment() {
+    fn guest_next_to_the_tray_reaches_under_the_tray_segment() {
         let mut m = ultrawide();
-        // Ends 4px before the tray; 2*6 padding reaches it.
+        // Ends 4px before the tray: close enough to close the gap.
         m.guests = Measured::guest_slots(vec![Rect::new(4600, 1392, 4796, 1440)]);
         let parts = dynamic_region(&dynamic_settings(), &m, Visible::ALL);
-        assert_eq!(parts.len(), 2);
-        assert_eq!(parts[1], RoundRect { left: 4594, top: 3, right: 5118, bottom: 46, radius: 7 });
+        assert_eq!(parts.len(), 3);
+        // Past the tray segment's rounded corners (radius 7), so no notch shows.
+        assert_eq!(parts[1], RoundRect { left: 4594, top: 3, right: 4808, bottom: 46, radius: 7 });
+        assert_eq!(parts[2], RoundRect { left: 4800, top: 3, right: 5118, bottom: 46, radius: 7 });
+    }
+
+    #[test]
+    fn a_plug_in_beside_the_tray_keeps_its_own_shape() {
+        let mut s = dynamic_settings();
+        s.dynamic_guest_layout = SegmentSettings { corner_radius: 2, margin_top: 10, margin_left: 9, margin_bottom: 12, margin_right: 3, auto_hide: 0 };
+        let mut m = ultrawide();
+        m.guests = Measured::guest_slots(vec![Rect::new(4600, 1392, 4796, 1440)]);
+        let parts = dynamic_region(&s, &m, Visible::ALL);
+        assert_eq!(parts[1], RoundRect { left: 4600, top: 10, right: 4808, bottom: 37, radius: 2 });
+        // A right margin large enough pulls it away from the tray.
+        s.dynamic_guest_layout.margin_right = 20;
+        let parts = dynamic_region(&s, &m, Visible::ALL);
+        assert_eq!(parts[1].right, 4796 - 11 + 1);
+    }
+
+    #[test]
+    fn a_larger_margin_always_cuts_in() {
+        let mut s = dynamic_settings();
+        let mut m = ultrawide();
+        m.guests = Measured::guest_slots(vec![Rect::new(100, 1392, 300, 1440)]);
+        let before = dynamic_region(&s, &m, Visible::ALL);
+        s.dynamic_tray_layout.margin_left += 10;
+        s.dynamic_guest_layout.margin_left += 10;
+        s.dynamic_guest_layout.margin_right += 10;
+        let after = dynamic_region(&s, &m, Visible::ALL);
+        assert_eq!(after[1].left, before[1].left + 10);
+        assert_eq!(after[1].right, before[1].right - 10);
+        assert_eq!(after[2].left, before[2].left + 10);
     }
 
     #[test]
@@ -662,11 +692,12 @@ mod tests {
     }
 
     #[test]
-    fn hovering_a_guest_beside_the_tray_counts_as_the_tray() {
+    fn hovering_a_plug_in_beside_the_tray_is_not_hovering_the_tray() {
         let s = dynamic_settings();
         let mut m = ultrawide();
         m.guests = Measured::guest_slots(vec![Rect::new(4600, 1392, 4790, 1440)]);
-        assert_eq!(segment_hover_rect(&s, &m, Segment::Tray, false).left, 4600);
+        assert_eq!(segment_hover_rect(&s, &m, Segment::Tray, false).left, 4800);
+        assert_eq!(segment_hover_rect(&s, &m, Segment::Guests, false).left, 4600);
         m.guests = Measured::guest_slots(vec![Rect::new(4000, 1392, 4200, 1440)]);
         assert_eq!(segment_hover_rect(&s, &m, Segment::Tray, false).left, 4800);
     }
@@ -735,10 +766,13 @@ mod tests {
             Rect::new(4400, 1392, 4590, 1440),
         ]);
         let parts = dynamic_region(&s, &m, Visible::ALL);
-        // App list, the lone plug-in, and the tray grown over the two beside it.
-        assert_eq!(parts.len(), 3);
+        // App list, the lone plug-in, the two beside the tray, the tray.
+        assert_eq!(parts.len(), 5);
         assert_eq!(parts[1], RoundRect { left: 94, top: 3, right: 307, bottom: 46, radius: 7 });
-        assert_eq!(parts[2].left, 4394);
+        // Each of the two reaches under its right-hand neighbour.
+        assert_eq!((parts[2].left, parts[2].right), (4394, 4602));
+        assert_eq!((parts[3].left, parts[3].right), (4594, 4808));
+        assert_eq!(parts[4].left, 4800);
     }
 
     #[test]

@@ -9,6 +9,9 @@ pub const AUTOHIDE_SHOW_ON_DESKTOP: i32 = 2;
 
 /// Argus' taskbar monitor (github.com/Ray-lea/Argus), the plug-in known out
 /// of the box.
+/// The meaning of the layout numbers this program writes; see `layout_revision`.
+pub const LAYOUT_REVISION: i32 = 1;
+
 pub const ARGUS_CLASS: &str = "ArgusTaskbarMonitor";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,6 +76,9 @@ pub struct Settings {
     /// TranslucentTB compatibility: ask it to refresh after every region change.
     pub composition_compat: bool,
     pub is_not_first_launch: bool,
+    /// 0: files where a larger left margin made the tray segment wider (the
+    /// C# rule). 1: a larger margin cuts in, like every other side.
+    pub layout_revision: i32,
     pub fill_on_maximise: bool,
     pub fill_on_task_switch: bool,
     /// Dynamic mode: the tray and the widgets only show while the cursor is
@@ -126,6 +132,7 @@ impl Settings {
             guest_window_classes: vec![ARGUS_CLASS.to_string()],
             composition_compat: false,
             is_not_first_launch: false,
+            layout_revision: LAYOUT_REVISION,
             fill_on_maximise: true,
             fill_on_task_switch: is_windows11,
             show_segments_on_hover: false,
@@ -146,8 +153,16 @@ impl Settings {
             map.retain(|_, v| !v.is_null());
         }
         let has_guest_layout = value.get("DynamicGuestLayout").is_some();
+        // A file that does not say is an old one (the struct default is the new revision).
+        let revision = value.get("LayoutRevision").and_then(|v| v.as_i64()).unwrap_or(0);
         let mut settings: Settings = serde_json::from_value(value)?;
         settings.migrate_legacy_autohide();
+        if revision < 1 {
+            // The tray's left edge was "3 - margin" pixels out from the tray;
+            // it is now "margin - 3" pixels in. 6 - margin looks the same.
+            settings.dynamic_tray_layout.margin_left = 6 - settings.dynamic_tray_layout.margin_left;
+        }
+        settings.layout_revision = LAYOUT_REVISION;
         if !has_guest_layout {
             // Until this key existed, plug-ins were shaped like the tray, hid
             // with it, and their piece reached a fixed 6 pixels past them
@@ -305,5 +320,15 @@ mod tests {
         s.show_guests = false;
         s.guest_window_classes = vec!["A".into(), "B".into()];
         assert_eq!(Settings::from_json(&s.to_json()).unwrap(), s);
+    }
+
+    #[test]
+    fn an_old_file_keeps_the_tray_where_it_was_under_the_new_margin_rule() {
+        let old = Settings::from_json(r#"{"DynamicTrayLayout": {"MarginLeft": 5}}"#).unwrap();
+        assert_eq!(old.dynamic_tray_layout.margin_left, 1);
+        assert_eq!(old.layout_revision, LAYOUT_REVISION);
+        // Saved and read again, it is not converted a second time.
+        let again = Settings::from_json(&old.to_json()).unwrap();
+        assert_eq!(again.dynamic_tray_layout.margin_left, 1);
     }
 }

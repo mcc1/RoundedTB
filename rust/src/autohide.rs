@@ -4,9 +4,8 @@
 use crate::geometry::{segment_hover_rect, Measured, Segment, Visible};
 use crate::settings::{Settings, AUTOHIDE_ALWAYS, AUTOHIDE_NEVER, AUTOHIDE_SHOW_ON_DESKTOP};
 
-/// Hover dwell state of one autohide group. Segments with the same autohide
-/// mode (1 = always hide, 2 = show on desktop) form a group that reveals and
-/// hides together.
+/// Hover dwell state of one segment that hides itself. Each segment reveals
+/// and hides on its own: hovering one never brings another back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Group {
     pub revealed: bool,
@@ -60,8 +59,8 @@ impl Group {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct DynamicState {
     pub visible: Visible,
-    pub group1: Group,
-    pub group2: Group,
+    /// One per segment, in the order of `modes`.
+    groups: [Group; 5],
 }
 
 fn modes(settings: &Settings) -> [(Segment, i32); 5] {
@@ -90,10 +89,10 @@ fn is_visible(v: &Visible, segment: Segment) -> bool {
     }
 }
 
-fn should_show(mode: i32, state: &DynamicState, desktop_foreground: bool) -> bool {
+fn should_show(mode: i32, group: &Group, desktop_foreground: bool) -> bool {
     match mode {
-        AUTOHIDE_ALWAYS => state.group1.revealed,
-        AUTOHIDE_SHOW_ON_DESKTOP => desktop_foreground || state.group2.revealed,
+        AUTOHIDE_ALWAYS => group.revealed,
+        AUTOHIDE_SHOW_ON_DESKTOP => desktop_foreground || group.revealed,
         _ => true,
     }
 }
@@ -109,36 +108,22 @@ pub fn dynamic_tick(
     now: u64,
 ) -> bool {
     let modes = modes(settings);
+    let (reveal_ms, hide_ms) = (settings.hover_reveal_delay_ms, settings.hover_hide_delay_ms);
+    let desktop = desktop_foreground && needs_desktop_check(settings);
 
-    if modes.iter().all(|&(_, mode)| mode == AUTOHIDE_NEVER) {
-        let changed = state.visible != Visible::ALL;
-        state.visible = Visible::ALL;
-        state.group1.reset();
-        state.group2.reset();
-        return changed;
+    let mut show = [true; 5];
+    for (i, &(segment, mode)) in modes.iter().enumerate() {
+        if mode == AUTOHIDE_NEVER {
+            state.groups[i].reset();
+            continue;
+        }
+        let hidden = !is_visible(&state.visible, segment);
+        let hovered = segment_hover_rect(settings, m, segment, hidden).contains(cursor.0, cursor.1);
+        state.groups[i].update(hovered, now, reveal_ms, hide_ms);
+        show[i] = should_show(mode, &state.groups[i], desktop);
     }
 
-    let group_hovered = |group: i32| {
-        modes.iter().any(|&(segment, mode)| {
-            mode == group
-                && segment_hover_rect(settings, m, segment, !is_visible(&state.visible, segment))
-                    .contains(cursor.0, cursor.1)
-        })
-    };
-    let hover1 = group_hovered(AUTOHIDE_ALWAYS);
-    let hover2 = group_hovered(AUTOHIDE_SHOW_ON_DESKTOP);
-    let (reveal_ms, hide_ms) = (settings.hover_reveal_delay_ms, settings.hover_hide_delay_ms);
-    state.group1.update(hover1, now, reveal_ms, hide_ms);
-    state.group2.update(hover2, now, reveal_ms, hide_ms);
-
-    let desktop = desktop_foreground && needs_desktop_check(settings);
-    let want = Visible {
-        app_list: should_show(modes[0].1, state, desktop),
-        tray: should_show(modes[1].1, state, desktop),
-        widgets: should_show(modes[2].1, state, desktop),
-        clock: should_show(modes[3].1, state, desktop),
-        guests: should_show(modes[4].1, state, desktop),
-    };
+    let want = Visible { app_list: show[0], tray: show[1], widgets: show[2], clock: show[3], guests: show[4] };
     let changed = want != state.visible;
     state.visible = want;
     changed
@@ -341,7 +326,7 @@ mod tests {
     }
 
     #[test]
-    fn segments_in_the_same_group_reveal_together() {
+    fn segments_with_the_same_mode_still_reveal_on_their_own() {
         let (mut s, m) = (settings(), measured());
         s.dynamic_tray_layout.auto_hide = 2;
         s.hover_reveal_delay_ms = 0;
@@ -349,11 +334,34 @@ mod tests {
         dynamic_tick(&mut st, &s, &m, AWAY, false, 0);
         assert!(!st.visible.app_list && !st.visible.tray);
         dynamic_tick(&mut st, &s, &m, OVER_TRAY, false, 100);
-        assert!(st.visible.app_list && st.visible.tray);
+        assert!(!st.visible.app_list && st.visible.tray);
+        dynamic_tick(&mut st, &s, &m, BOTTOM_EDGE, false, 200);
+        // The tray waits out its hide delay; the app list is back at once.
+        dynamic_tick(&mut st, &s, &m, BOTTOM_EDGE, false, 600);
+        assert!(st.visible.app_list && !st.visible.tray);
     }
 
     #[test]
-    fn different_groups_are_independent() {
+    fn a_plug_in_and_the_tray_beside_it_hide_and_show_separately() {
+        let (mut s, mut m) = (settings(), measured());
+        s.dynamic_app_list_layout.auto_hide = 0;
+        s.dynamic_guest_layout.auto_hide = 1;
+        s.hover_reveal_delay_ms = 0;
+        s.hover_hide_delay_ms = 0;
+        m.guests = Measured::guest_slots(vec![Rect::new(4600, 1392, 4796, 1440)]);
+        let mut st = DynamicState::default();
+        dynamic_tick(&mut st, &s, &m, AWAY, false, 0);
+        assert!(!st.visible.guests && st.visible.tray);
+        // Over the tray: the plug-in stays hidden.
+        dynamic_tick(&mut st, &s, &m, OVER_TRAY, false, 100);
+        assert!(!st.visible.guests && st.visible.tray);
+        // The bottom edge under the plug-in brings it back.
+        dynamic_tick(&mut st, &s, &m, (4700, 1439), false, 200);
+        assert!(st.visible.guests);
+    }
+
+    #[test]
+    fn different_modes_are_independent() {
         let (mut s, m) = (settings(), measured());
         s.dynamic_tray_layout.auto_hide = 1;
         s.hover_reveal_delay_ms = 0;
