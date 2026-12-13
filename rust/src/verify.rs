@@ -37,12 +37,13 @@ fn rect_text(r: &Rect) -> String {
 /// Every region this program could apply for these measurements, with a name.
 fn candidates(settings: &Settings, m: &Measured) -> Vec<(String, Vec<RoundRect>)> {
     let mut list = vec![("simple".to_string(), vec![geometry::simple_region(settings, m)])];
-    for bits in (0..16u8).rev() {
+    for bits in (0..32u8).rev() {
         let visible = Visible {
             app_list: bits & 8 != 0,
             tray: bits & 4 != 0,
             widgets: bits & 2 != 0,
             clock: bits & 1 != 0,
+            guests: bits & 16 != 0,
         };
         let parts = geometry::dynamic_region(settings, m, visible);
         if list.iter().any(|(_, p)| *p == parts) {
@@ -51,7 +52,8 @@ fn candidates(settings: &Settings, m: &Measured) -> Vec<(String, Vec<RoundRect>)
         // Name only the segments that can contribute with these settings.
         let mut shown = Vec::new();
         if visible.app_list { shown.push("app list") }
-        if visible.tray && (settings.show_tray || m.guest.width() > 0) { shown.push("tray") }
+        if visible.tray && settings.show_tray { shown.push("tray") }
+        if visible.guests && settings.show_guests && m.present_guests().next().is_some() { shown.push("plug-ins") }
         if visible.widgets && settings.show_widgets { shown.push("widgets") }
         if visible.clock && settings.show_secondary_clock && m.is_secondary { shown.push("clock") }
         let name = if shown.is_empty() { "nothing".to_string() } else { shown.join(" + ") };
@@ -127,7 +129,7 @@ pub fn report(config_path: &Path) -> (String, bool) {
     let _ = writeln!(out, "other RoundedTB instance running : {}", win::another_instance_running());
     let _ = writeln!(out, "TranslucentTB running            : {}", win::translucenttb_running());
 
-    let taskbars = taskbar::discover(is_windows11, true);
+    let taskbars = taskbar::discover(is_windows11, true, &settings.guest_window_classes);
     if taskbars.is_empty() {
         let _ = writeln!(out, "No taskbar found.");
         return (out, false);
@@ -135,7 +137,7 @@ pub fn report(config_path: &Path) -> (String, bool) {
 
     let mut all_match = true;
     for (index, tb) in taskbars.iter().enumerate() {
-        let m = tb.measure(true);
+        let m = tb.measure(true, &settings.guest_window_classes);
         let _ = writeln!(out);
         let _ = writeln!(
             out,
@@ -165,7 +167,10 @@ pub fn report(config_path: &Path) -> (String, bool) {
             let _ = writeln!(out, "           one UI Automation measurement takes {ms:.1} ms");
         }
         let _ = writeln!(out, "  tray     {}", rect_text(&m.tray));
-        let _ = writeln!(out, "  guest    {}", rect_text(&m.guest));
+        let _ = writeln!(out, "  plug-in classes looked for: {}", settings.guest_window_classes.join(", "));
+        for guest in m.present_guests() {
+            let _ = writeln!(out, "  plug-in  {}", rect_text(guest));
+        }
         // "Show segments on hover": what the cursor position means right now.
         let cursor = win::cursor_pos();
         let hover = match geometry::hover_segments(&m, cursor) {

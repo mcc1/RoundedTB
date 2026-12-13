@@ -7,6 +7,10 @@ pub const AUTOHIDE_NEVER: i32 = 0;
 pub const AUTOHIDE_ALWAYS: i32 = 1;
 pub const AUTOHIDE_SHOW_ON_DESKTOP: i32 = 2;
 
+/// Argus' taskbar monitor (github.com/Ray-lea/Argus), the plug-in known out
+/// of the box.
+pub const ARGUS_CLASS: &str = "ArgusTaskbarMonitor";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
 pub struct SegmentSettings {
@@ -47,6 +51,9 @@ pub struct Settings {
     pub dynamic_tray_layout: SegmentSettings,
     pub dynamic_widgets_layout: SegmentSettings,
     pub dynamic_secondary_clock_layout: SegmentSettings,
+    /// Shape of the plug-in pieces. Not a key the C# version knows. A file
+    /// without it gets the tray's layout, which is what plug-ins used before.
+    pub dynamic_guest_layout: SegmentSettings,
     pub widgets_width: i32,
     pub clock_width: i32,
     pub is_dynamic: bool,
@@ -57,6 +64,12 @@ pub struct Settings {
     pub show_tray: bool,
     pub show_widgets: bool,
     pub show_secondary_clock: bool,
+    /// Dynamic mode: keep plug-ins (see `guest_window_classes`) visible.
+    pub show_guests: bool,
+    /// Window classes of widgets other programs host on the taskbar as child
+    /// windows. A child is clipped to its parent's region, so in dynamic
+    /// mode they vanish unless the region includes them.
+    pub guest_window_classes: Vec<String>,
     /// TranslucentTB compatibility: ask it to refresh after every region change.
     pub composition_compat: bool,
     pub is_not_first_launch: bool,
@@ -100,6 +113,7 @@ impl Settings {
             dynamic_tray_layout: seg,
             dynamic_widgets_layout: seg,
             dynamic_secondary_clock_layout: seg,
+            dynamic_guest_layout: seg,
             widgets_width: 168,
             clock_width: 110,
             is_dynamic: false,
@@ -108,6 +122,8 @@ impl Settings {
             show_tray: false,
             show_widgets: false,
             show_secondary_clock: false,
+            show_guests: true,
+            guest_window_classes: vec![ARGUS_CLASS.to_string()],
             composition_compat: false,
             is_not_first_launch: false,
             fill_on_maximise: true,
@@ -129,8 +145,14 @@ impl Settings {
         if let Some(map) = value.as_object_mut() {
             map.retain(|_, v| !v.is_null());
         }
+        let has_guest_layout = value.get("DynamicGuestLayout").is_some();
         let mut settings: Settings = serde_json::from_value(value)?;
         settings.migrate_legacy_autohide();
+        if !has_guest_layout {
+            // Until this key existed, plug-ins were shaped like the tray and
+            // hid with it. Keep that for a file written before then.
+            settings.dynamic_guest_layout = settings.dynamic_tray_layout;
+        }
         Ok(settings)
     }
 
@@ -164,6 +186,7 @@ impl Settings {
                 || self.dynamic_tray_layout.auto_hide > 0
                 || self.dynamic_widgets_layout.auto_hide > 0
                 || self.dynamic_secondary_clock_layout.auto_hide > 0
+                || self.dynamic_guest_layout.auto_hide > 0
         } else {
             self.simple_taskbar_layout.auto_hide > 0
         }
@@ -256,5 +279,27 @@ mod tests {
     #[test]
     fn rejects_broken_json() {
         assert!(Settings::from_json("{ not json").is_err());
+    }
+
+    #[test]
+    fn a_file_from_before_plug_ins_shapes_them_like_the_tray() {
+        let s = Settings::from_json(
+            r#"{"DynamicTrayLayout": {"CornerRadius": 11, "MarginTop": 4, "MarginLeft": 5, "MarginBottom": 6, "MarginRight": 7, "AutoHide": 2}}"#,
+        )
+        .unwrap();
+        assert_eq!(s.dynamic_guest_layout, s.dynamic_tray_layout);
+        assert_eq!(s.dynamic_guest_layout.auto_hide, 2);
+        assert!(s.show_guests);
+        assert_eq!(s.guest_window_classes, vec![ARGUS_CLASS.to_string()]);
+    }
+
+    #[test]
+    fn plug_in_settings_survive_a_save_and_load() {
+        let mut s = Settings::defaults(true);
+        s.dynamic_tray_layout.corner_radius = 20;
+        s.dynamic_guest_layout.corner_radius = 2;
+        s.show_guests = false;
+        s.guest_window_classes = vec!["A".into(), "B".into()];
+        assert_eq!(Settings::from_json(&s.to_json()).unwrap(), s);
     }
 }

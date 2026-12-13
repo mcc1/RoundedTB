@@ -43,19 +43,40 @@ pub struct RoundRect {
     pub radius: i32,
 }
 
+/// How many plug-in windows one taskbar is measured for.
+pub const MAX_GUESTS: usize = 4;
+
 /// What was measured on one taskbar. All rects are screen coordinates.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Measured {
     pub taskbar: Rect,
     pub app_list: Rect,
     pub tray: Rect,
-    /// Another program's widget hosted on the taskbar (Argus); zero when absent.
-    pub guest: Rect,
+    /// Other programs' widgets hosted on the taskbar (plug-ins such as
+    /// Argus), left to right; unused slots are zero.
+    pub guests: [Rect; MAX_GUESTS],
     /// DPI / 96.
     pub scale: f64,
     pub is_secondary: bool,
     /// The taskbar has a tray window at all.
     pub has_tray: bool,
+}
+
+impl Measured {
+    /// The plug-in windows that are there.
+    pub fn present_guests(&self) -> impl DoubleEndedIterator<Item = &Rect> {
+        self.guests.iter().filter(|g| g.right > g.left)
+    }
+
+    /// Puts up to `MAX_GUESTS` rects into the slots, left to right.
+    pub fn guest_slots(mut found: Vec<Rect>) -> [Rect; MAX_GUESTS] {
+        found.sort_by_key(|r| r.left);
+        let mut slots = [Rect::default(); MAX_GUESTS];
+        for (slot, rect) in slots.iter_mut().zip(found) {
+            *slot = rect;
+        }
+        slots
+    }
 }
 
 /// Which dynamic-mode segments are currently shown (autohide state).
@@ -65,10 +86,11 @@ pub struct Visible {
     pub tray: bool,
     pub widgets: bool,
     pub clock: bool,
+    pub guests: bool,
 }
 
 impl Visible {
-    pub const ALL: Visible = Visible { app_list: true, tray: true, widgets: true, clock: true };
+    pub const ALL: Visible = Visible { app_list: true, tray: true, widgets: true, clock: true, guests: true };
 }
 
 impl Default for Visible {
@@ -169,31 +191,39 @@ pub fn dynamic_region(settings: &Settings, m: &Measured, visible: Visible) -> Ve
         });
     }
 
-    // A guest widget is a child window of the taskbar, so it only shows where
-    // the region lets it. Right before the tray it joins the tray's segment;
-    // anywhere else (or with no tray segment) it gets its own, shaped like the
-    // tray's. Either way it follows the tray's autohide state.
-    let has_guest = m.guest.right > m.guest.left && visible.tray;
-    let guest_left = m.guest.left - tb.left;
-    let guest_right = m.guest.right - tb.left;
-    let guest_padding = to_int(6.0 * s);
+    // A plug-in is a child window of the taskbar, so it only shows where the
+    // region lets it. One that sits right before the tray joins the tray's
+    // segment, so no gap shows between them; any other gets a piece of its
+    // own, shaped by the plug-in layout. Going right to left lets a row of
+    // them join one after the other.
+    let g = &settings.dynamic_guest_layout;
+    // The piece reaches 9 logical pixels past the plug-in, less the margin.
+    let pad_left = to_int((9 - g.margin_left).max(0) as f64 * s);
+    let pad_right = to_int((9 - g.margin_right).max(0) as f64 * s);
     let mut tray_region_left = (m.tray.left - tb.left) - tray.left;
     let show_tray = settings.show_tray && m.has_tray && visible.tray;
-    let guest_joins_tray = has_guest
-        && show_tray
-        && guest_left < tray_region_left
-        && guest_right + 2 * guest_padding >= tray_region_left;
-    if guest_joins_tray {
-        tray_region_left = (guest_left - guest_padding).max(0);
-    } else if has_guest {
-        parts.push(RoundRect {
-            left: (guest_left - guest_padding).max(0),
-            top: tray.top,
-            right: guest_right + guest_padding + 1,
-            bottom: tray.height,
-            radius: tray.radius,
-        });
+    let mut guest_parts = Vec::new();
+    if settings.show_guests && visible.guests {
+        for guest in m.present_guests().rev() {
+            let guest_left = guest.left - tb.left;
+            let guest_right = guest.right - tb.left;
+            let joins_tray = show_tray
+                && guest_left < tray_region_left
+                && guest_right + pad_right + pad_left >= tray_region_left;
+            if joins_tray {
+                tray_region_left = (guest_left - pad_left).max(0);
+            } else {
+                guest_parts.push(RoundRect {
+                    left: (guest_left - pad_left).max(0),
+                    top: to_int(g.margin_top as f64 * s),
+                    right: guest_right + pad_right + 1,
+                    bottom: to_int(tb.height() as f64 - g.margin_bottom as f64 * s) + 1,
+                    radius: to_int(g.corner_radius as f64 * s),
+                });
+            }
+        }
     }
+    parts.extend(guest_parts.into_iter().rev());
 
     if show_tray {
         parts.push(RoundRect {
@@ -243,7 +273,7 @@ pub fn refresh_required(current: &Measured, new: &Measured, is_dynamic: bool) ->
         && current.tray.top == new.tray.top
         && current.tray.right == new.tray.right
         && current.tray.bottom == new.tray.bottom);
-    let guest_changed = current.guest != new.guest;
+    let guest_changed = current.guests != new.guests;
     taskbar_changed || app_list_changed || tray_changed || guest_changed
 }
 
@@ -273,6 +303,7 @@ pub enum Segment {
     Tray,
     Widgets,
     Clock,
+    Guests,
 }
 
 /// Screen rect where a dynamic-mode segment is (or would be) for hover
@@ -300,17 +331,21 @@ pub fn segment_hover_rect(settings: &Settings, m: &Measured, segment: Segment, h
         }
         Segment::Tray => {
             let mut rect = m.tray;
-            // A guest widget right before the tray shares the tray's segment.
-            if m.guest.right > m.guest.left
-                && m.guest.left < rect.left
-                && ((rect.left - m.guest.right) as f64) <= 16.0 * m.scale
-            {
-                rect.left = m.guest.left;
+            // Plug-ins right before the tray share the tray's segment.
+            for guest in m.present_guests().rev() {
+                if guest.left < rect.left && ((rect.left - guest.right) as f64) <= 16.0 * m.scale {
+                    rect.left = guest.left;
+                }
             }
             rect
         }
         Segment::Widgets => Rect::new(tb.left, tb.top, tb.left + widgets_w, tb.bottom),
         Segment::Clock => Rect::new(tb.right - clock_w, tb.top, tb.right, tb.bottom),
+        // From the first plug-in to the last; nothing when there are none.
+        Segment::Guests => match (m.present_guests().next(), m.present_guests().next_back()) {
+            (Some(first), Some(last)) => Rect::new(first.left, tb.top, last.right, tb.bottom),
+            _ => Rect::default(),
+        },
     };
     if hidden && rect.bottom > rect.top {
         rect.top = rect.bottom - 2;
@@ -341,7 +376,7 @@ mod tests {
             taskbar: Rect::new(0, 1392, 5120, 1440),
             app_list: Rect::new(2200, 1392, 2920, 1440),
             tray: Rect::new(4800, 1392, 5120, 1440),
-            guest: Rect::default(),
+            guests: [Rect::default(); MAX_GUESTS],
             scale: 1.0,
             is_secondary: false,
             has_tray: true,
@@ -458,7 +493,7 @@ mod tests {
         assert_eq!(parts.len(), 1);
         assert_eq!(parts[0].left, 4800);
 
-        let nothing = Visible { app_list: false, tray: false, widgets: false, clock: false };
+        let nothing = Visible { app_list: false, tray: false, widgets: false, clock: false, guests: false };
         assert!(dynamic_region(&s, &ultrawide(), nothing).is_empty());
     }
 
@@ -501,7 +536,7 @@ mod tests {
     fn guest_next_to_the_tray_joins_the_tray_segment() {
         let mut m = ultrawide();
         // Ends 4px before the tray; 2*6 padding reaches it.
-        m.guest = Rect::new(4600, 1392, 4796, 1440);
+        m.guests = Measured::guest_slots(vec![Rect::new(4600, 1392, 4796, 1440)]);
         let parts = dynamic_region(&dynamic_settings(), &m, Visible::ALL);
         assert_eq!(parts.len(), 2);
         assert_eq!(parts[1], RoundRect { left: 4594, top: 3, right: 5118, bottom: 46, radius: 7 });
@@ -510,7 +545,7 @@ mod tests {
     #[test]
     fn guest_elsewhere_gets_its_own_segment() {
         let mut m = ultrawide();
-        m.guest = Rect::new(100, 1392, 300, 1440);
+        m.guests = Measured::guest_slots(vec![Rect::new(100, 1392, 300, 1440)]);
         let parts = dynamic_region(&dynamic_settings(), &m, Visible::ALL);
         assert_eq!(parts.len(), 3);
         assert_eq!(parts[1], RoundRect { left: 94, top: 3, right: 307, bottom: 46, radius: 7 });
@@ -518,17 +553,22 @@ mod tests {
     }
 
     #[test]
-    fn guest_with_the_tray_segment_off_still_shows_but_follows_tray_autohide() {
+    fn guest_with_the_tray_segment_off_still_shows() {
         let mut s = dynamic_settings();
         s.show_tray = false;
         let mut m = ultrawide();
-        m.guest = Rect::new(4600, 1392, 4796, 1440);
+        m.guests = Measured::guest_slots(vec![Rect::new(4600, 1392, 4796, 1440)]);
         let parts = dynamic_region(&s, &m, Visible::ALL);
         assert_eq!(parts.len(), 2);
         assert_eq!(parts[1], RoundRect { left: 4594, top: 3, right: 4803, bottom: 46, radius: 7 });
 
+        // It has its own autohide state and its own switch now.
         let tray_hidden = Visible { tray: false, ..Visible::ALL };
-        assert_eq!(dynamic_region(&s, &m, tray_hidden).len(), 1);
+        assert_eq!(dynamic_region(&s, &m, tray_hidden).len(), 2);
+        let guests_hidden = Visible { guests: false, ..Visible::ALL };
+        assert_eq!(dynamic_region(&s, &m, guests_hidden).len(), 1);
+        s.show_guests = false;
+        assert_eq!(dynamic_region(&s, &m, Visible::ALL).len(), 1);
     }
 
     #[test]
@@ -569,7 +609,7 @@ mod tests {
         b.tray.left += 1;
         assert!(refresh_required(&a, &b, true));
         b = a;
-        b.guest = Rect::new(1, 2, 3, 4);
+        b.guests = Measured::guest_slots(vec![Rect::new(1, 2, 3, 4)]);
         assert!(refresh_required(&a, &b, true));
     }
 
@@ -625,9 +665,9 @@ mod tests {
     fn hovering_a_guest_beside_the_tray_counts_as_the_tray() {
         let s = dynamic_settings();
         let mut m = ultrawide();
-        m.guest = Rect::new(4600, 1392, 4790, 1440);
+        m.guests = Measured::guest_slots(vec![Rect::new(4600, 1392, 4790, 1440)]);
         assert_eq!(segment_hover_rect(&s, &m, Segment::Tray, false).left, 4600);
-        m.guest = Rect::new(4000, 1392, 4200, 1440);
+        m.guests = Measured::guest_slots(vec![Rect::new(4000, 1392, 4200, 1440)]);
         assert_eq!(segment_hover_rect(&s, &m, Segment::Tray, false).left, 4800);
     }
 
@@ -672,5 +712,61 @@ mod tests {
     fn hover_does_nothing_until_the_tray_is_found() {
         let m = Measured { taskbar: Rect { left: 0, top: 0, right: 100, bottom: 40 }, scale: 1.0, ..Measured::default() };
         assert_eq!(hover_segments(&m, (10, 10)), None);
+    }
+
+    #[test]
+    fn a_plug_in_on_its_own_takes_the_plug_in_layout() {
+        let mut s = dynamic_settings();
+        s.dynamic_guest_layout = SegmentSettings { corner_radius: 12, margin_top: 5, margin_left: 9, margin_bottom: 6, margin_right: 0, auto_hide: 0 };
+        let mut m = ultrawide();
+        m.guests = Measured::guest_slots(vec![Rect::new(100, 1392, 300, 1440)]);
+        let parts = dynamic_region(&s, &m, Visible::ALL);
+        // Margin 9 on the left: flush with the plug-in. Margin 0 on the right: the full 9 past it.
+        assert_eq!(parts[1], RoundRect { left: 100, top: 5, right: 310, bottom: 43, radius: 12 });
+    }
+
+    #[test]
+    fn every_plug_in_gets_a_piece_and_a_row_before_the_tray_joins_it() {
+        let s = dynamic_settings();
+        let mut m = ultrawide();
+        m.guests = Measured::guest_slots(vec![
+            Rect::new(4600, 1392, 4796, 1440),
+            Rect::new(100, 1392, 300, 1440),
+            Rect::new(4400, 1392, 4590, 1440),
+        ]);
+        let parts = dynamic_region(&s, &m, Visible::ALL);
+        // App list, the lone plug-in, and the tray grown over the two beside it.
+        assert_eq!(parts.len(), 3);
+        assert_eq!(parts[1], RoundRect { left: 94, top: 3, right: 307, bottom: 46, radius: 7 });
+        assert_eq!(parts[2].left, 4394);
+    }
+
+    #[test]
+    fn a_hidden_plug_in_beside_the_tray_leaves_the_tray_as_it_is() {
+        let mut s = dynamic_settings();
+        s.show_guests = false;
+        let mut m = ultrawide();
+        m.guests = Measured::guest_slots(vec![Rect::new(4600, 1392, 4796, 1440)]);
+        let parts = dynamic_region(&s, &m, Visible::ALL);
+        assert_eq!(parts.len(), 2);
+        assert_eq!(parts[1].left, 4800);
+    }
+
+    #[test]
+    fn the_plug_in_hover_area_spans_them_all() {
+        let s = dynamic_settings();
+        let mut m = ultrawide();
+        assert_eq!(segment_hover_rect(&s, &m, Segment::Guests, false), Rect::default());
+        m.guests = Measured::guest_slots(vec![Rect::new(900, 1392, 1000, 1440), Rect::new(100, 1392, 300, 1440)]);
+        assert_eq!(segment_hover_rect(&s, &m, Segment::Guests, false), Rect::new(100, 1392, 1000, 1440));
+        assert_eq!(segment_hover_rect(&s, &m, Segment::Guests, true), Rect::new(100, 1438, 1000, 1440));
+    }
+
+    #[test]
+    fn more_plug_ins_than_slots_keeps_the_leftmost() {
+        let found: Vec<Rect> = (0..6).rev().map(|i| Rect::new(i * 100, 0, i * 100 + 50, 40)).collect();
+        let slots = Measured::guest_slots(found);
+        assert_eq!(slots[0].left, 0);
+        assert_eq!(slots[MAX_GUESTS - 1].left, (MAX_GUESTS as i32 - 1) * 100);
     }
 }

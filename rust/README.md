@@ -86,6 +86,26 @@ right now. Run it while the C# version is running to check both agree:
 | `settings/ui/settings.slint` | The settings window's layout (Slint, Fluent style). No logic. |
 | `settings/src/main.rs` | The settings window's logic: load, show, save on change, startup entry. |
 
+## Plug-ins
+
+Some programs put a widget of their own on the taskbar as a child window
+(Argus' taskbar monitor is one). In dynamic mode such a window is only visible
+where the taskbar's region lets it, so RoundedTB gives each one a piece of the
+region. They are the "Plug-ins" segment in the settings window: one switch,
+shape and autohide setting shared by all of them.
+
+- A plug-in that sits right before the tray joins the tray's piece and takes
+  the tray's shape, so there is no gap between the two.
+- The piece reaches 9 pixels past the plug-in on each side, less the left /
+  right margin.
+- Which windows count is the `GuestWindowClasses` list in `rtb.json`
+  (`["ArgusTaskbarMonitor"]` to start with). To add another widget, find its
+  window class with a tool such as Spy++ or WinSpy (it must be a child of
+  `Shell_TrayWnd`) and add the class name to the list. Widgets drawn as a
+  separate window on top of the taskbar need nothing and are not affected.
+- A settings file from before this existed keeps plug-ins looking as they
+  did: shaped like the tray, hiding with it.
+
 ## Differences from the C# version
 
 - The settings window is a separate program and saves as you go (no Apply

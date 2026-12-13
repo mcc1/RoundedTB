@@ -84,7 +84,7 @@ pub fn run(shared: Arc<Shared>) {
 
 impl Worker {
     fn rediscover(&mut self) {
-        self.taskbars = taskbar::discover(self.settings.is_windows11, true);
+        self.taskbars = taskbar::discover(self.settings.is_windows11, true, &self.settings.guest_window_classes);
         for tb in &self.taskbars {
             win::ensure_layered(tb.hwnd);
         }
@@ -236,7 +236,7 @@ impl Worker {
 
             // The app list only matters while it is a segment of the region:
             // not in simple mode, and not while autohide has it hidden.
-            let new = tb.measure(settings.is_dynamic && tb.dynamic.visible.app_list);
+            let new = tb.measure(settings.is_dynamic && tb.dynamic.visible.app_list, &settings.guest_window_classes);
 
             if geometry::refresh_required(&tb.m, &new, settings.is_dynamic) || tb.ignored {
                 // A measurement taken mid-layout is skipped; `ignored` stays

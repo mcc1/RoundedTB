@@ -17,6 +17,7 @@ export struct Tr {
     segment: string,
     show-segment: string,
     clock-hint: string,
+    guests-hint: string,
     width: string,
     corner-radius: string,
     margins: string,
@@ -282,7 +283,7 @@ export component SettingsWindow inherits Window {
                         if root.is-dynamic && root.segment-has-switch: Divider { }
                         if root.is-dynamic && root.segment-has-switch: Row {
                             label: root.t.show-segment;
-                            hint: root.segment == 3 ? root.t.clock-hint : "";
+                            hint: root.segment == 3 ? root.t.clock-hint : root.segment == 4 ? root.t.guests-hint : "";
                             if root.segment-has-width: Small { text: root.t.width; }
                             if root.segment-has-width: Mid {
                                 SpinBox { width: 130px; enabled: root.segment-shown; minimum: 0; maximum: 1000; value <=> root.segment-width; edited => { root.edited(); } }

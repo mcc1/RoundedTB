@@ -64,12 +64,13 @@ pub struct DynamicState {
     pub group2: Group,
 }
 
-fn modes(settings: &Settings) -> [(Segment, i32); 4] {
+fn modes(settings: &Settings) -> [(Segment, i32); 5] {
     [
         (Segment::AppList, settings.dynamic_app_list_layout.auto_hide),
         (Segment::Tray, settings.dynamic_tray_layout.auto_hide),
         (Segment::Widgets, settings.dynamic_widgets_layout.auto_hide),
         (Segment::Clock, settings.dynamic_secondary_clock_layout.auto_hide),
+        (Segment::Guests, settings.dynamic_guest_layout.auto_hide),
     ]
 }
 
@@ -85,6 +86,7 @@ fn is_visible(v: &Visible, segment: Segment) -> bool {
         Segment::Tray => v.tray,
         Segment::Widgets => v.widgets,
         Segment::Clock => v.clock,
+        Segment::Guests => v.guests,
     }
 }
 
@@ -135,6 +137,7 @@ pub fn dynamic_tick(
         tray: should_show(modes[1].1, state, desktop),
         widgets: should_show(modes[2].1, state, desktop),
         clock: should_show(modes[3].1, state, desktop),
+        guests: should_show(modes[4].1, state, desktop),
     };
     let changed = want != state.visible;
     state.visible = want;
@@ -220,7 +223,7 @@ mod tests {
             taskbar: Rect::new(0, 1392, 5120, 1440),
             app_list: Rect::new(2200, 1392, 2920, 1440),
             tray: Rect::new(4800, 1392, 5120, 1440),
-            guest: Rect::default(),
+            guests: [Rect::default(); crate::geometry::MAX_GUESTS],
             scale: 1.0,
             is_secondary: false,
             has_tray: true,

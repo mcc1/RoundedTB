@@ -36,6 +36,7 @@ fn segment_layout(settings: &mut Settings, segment: i32) -> &mut SegmentSettings
         1 => &mut settings.dynamic_tray_layout,
         2 => &mut settings.dynamic_widgets_layout,
         3 => &mut settings.dynamic_secondary_clock_layout,
+        4 => &mut settings.dynamic_guest_layout,
         _ => &mut settings.dynamic_app_list_layout,
     }
 }
@@ -46,6 +47,7 @@ fn segment_shown(settings: &mut Settings, segment: i32) -> Option<&mut bool> {
         1 => Some(&mut settings.show_tray),
         2 => Some(&mut settings.show_widgets),
         3 => Some(&mut settings.show_secondary_clock),
+        4 => Some(&mut settings.show_guests),
         _ => None,
     }
 }
@@ -120,6 +122,7 @@ fn push_text(ui: &SettingsWindow, t: &Strings) {
         segment: t.segment.into(),
         show_segment: t.show_segment.into(),
         clock_hint: t.clock_hint.into(),
+        guests_hint: t.guests_hint.into(),
         width: t.width.into(),
         corner_radius: t.corner_radius.into(),
         margins: t.margins.into(),
@@ -146,7 +149,7 @@ fn push_text(ui: &SettingsWindow, t: &Strings) {
         load_error_hint: t.load_error_hint.into(),
     });
     ui.set_autohide_modes(strings_model(&t.autohide_modes));
-    ui.set_segment_names(strings_model(&[t.app_list, t.tray, t.widgets, t.clock]));
+    ui.set_segment_names(strings_model(&[t.app_list, t.tray, t.widgets, t.clock, t.guests]));
     let mut languages = vec![t.language_auto];
     languages.extend(Lang::ALL.iter().map(|l| l.name()));
     ui.set_languages(strings_model(&languages));

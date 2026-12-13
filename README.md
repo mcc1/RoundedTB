@@ -53,6 +53,7 @@ opens the settings window. Changes are saved and applied as you make them.
 
 - **Mode** - *Simple* rounds the whole taskbar as one piece. *Dynamic* (Windows 11) splits it into rounded segments that follow the app icons, a bit like macOS' Dock.
 - **Segments** - in dynamic mode, whether the tray, the widgets button and the clock on secondary taskbars get their own segment. On the main taskbar the clock is part of the tray.
+- **Plug-ins** - widgets other programs put on the taskbar (Argus' taskbar monitor, for one) are a segment too, with their own switch, shape and autohide. More in [rust/README.md](rust/README.md#plug-ins).
 - **Corner radius** and **Margins** - how round the corners are and how many pixels to cut from each side. Each dynamic segment has its own. Negative margins hide the corners on that side, so the taskbar can "attach" to a screen edge.
 - **Autohide** - per segment: always shown, hidden until you hover, or shown only while the desktop is in front. The two timing sliders set how long to hover before it shows and how long before it hides again.
 - **Full taskbar while a window is maximised** - drops the shaping while a window is maximised on that monitor.

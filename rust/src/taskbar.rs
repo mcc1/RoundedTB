@@ -9,12 +9,6 @@ use crate::settings::Settings;
 use crate::uia::AppListXaml;
 use crate::win;
 
-/// Window classes of widgets other programs host on the taskbar as child
-/// windows. A child is clipped to its parent's region, so in dynamic mode
-/// they vanish unless the region includes them.
-///   ArgusTaskbarMonitor - Argus' taskbar monitor (github.com/Ray-lea/Argus)
-const GUEST_WIDGET_CLASSES: &[&str] = &["ArgusTaskbarMonitor"];
-
 pub struct Taskbar {
     pub hwnd: isize,
     pub tray_hwnd: isize,
@@ -37,12 +31,12 @@ pub struct Taskbar {
 }
 
 impl Taskbar {
-    fn new(hwnd: isize, tray_hwnd: isize, app_list_hwnd: isize, is_secondary: bool, with_uia: bool) -> Self {
+    fn new(hwnd: isize, tray_hwnd: isize, app_list_hwnd: isize, is_secondary: bool, with_uia: bool, guest_classes: &[String]) -> Self {
         let m = Measured {
             taskbar: win::window_rect(hwnd),
             app_list: win::window_rect(app_list_hwnd),
             tray: win::window_rect(tray_hwnd),
-            guest: guest_widget_rect(hwnd),
+            guests: guest_rects(hwnd, guest_classes),
             scale: win::scale_factor(hwnd),
             is_secondary,
             has_tray: tray_hwnd != 0,
@@ -72,7 +66,7 @@ impl Taskbar {
     /// Measuring it is by far the most expensive thing the poll does, and
     /// while the app list is not part of the region its position is not
     /// needed.
-    pub fn measure(&self, with_app_list: bool) -> Measured {
+    pub fn measure(&self, with_app_list: bool, guest_classes: &[String]) -> Measured {
         let mut app_list = self.m.app_list;
         if with_app_list {
             app_list = win::window_rect(self.app_list_hwnd);
@@ -86,24 +80,30 @@ impl Taskbar {
             taskbar: win::window_rect(self.hwnd),
             app_list,
             tray: win::window_rect(self.tray_hwnd),
-            guest: guest_widget_rect(self.hwnd),
+            guests: guest_rects(self.hwnd, guest_classes),
             ..self.m
         }
     }
 }
 
-/// Rect of a visible guest widget on this taskbar, or zeros.
-pub fn guest_widget_rect(taskbar: isize) -> Rect {
-    for class in GUEST_WIDGET_CLASSES {
-        let guest = win::find_child(taskbar, 0, class);
-        if guest != 0 && win::is_visible(guest) {
-            let r = win::window_rect(guest);
-            if r.right > r.left && r.bottom > r.top {
-                return r;
+/// Rects of the visible plug-in windows on this taskbar: every child window
+/// with one of these classes.
+pub fn guest_rects(taskbar: isize, classes: &[String]) -> [Rect; geometry::MAX_GUESTS] {
+    let mut found = Vec::new();
+    for class in classes.iter().filter(|c| !c.trim().is_empty()) {
+        let mut guest = win::find_child(taskbar, 0, class);
+        // The cap also ends the loop if the window list changes under us.
+        while guest != 0 && found.len() < 16 {
+            if win::is_visible(guest) {
+                let r = win::window_rect(guest);
+                if r.right > r.left && r.bottom > r.top {
+                    found.push(r);
+                }
             }
+            guest = win::find_child(taskbar, guest, class);
         }
     }
-    Rect::default()
+    Measured::guest_slots(found)
 }
 
 pub fn main_taskbar() -> isize {
@@ -125,7 +125,7 @@ pub fn secondary_taskbars() -> Vec<isize> {
 
 /// Finds every taskbar and its parts. Read-only: changes nothing on them.
 /// Empty when Explorer's main taskbar does not exist right now.
-pub fn discover(is_windows11: bool, with_uia: bool) -> Vec<Taskbar> {
+pub fn discover(is_windows11: bool, with_uia: bool, guest_classes: &[String]) -> Vec<Taskbar> {
     let main = main_taskbar();
     if main == 0 {
         return Vec::new();
@@ -133,7 +133,7 @@ pub fn discover(is_windows11: bool, with_uia: bool) -> Vec<Taskbar> {
     let tray = win::find_child(main, 0, "TrayNotifyWnd");
     let rebar = win::find_child(main, 0, "ReBarWindow32");
     let app_list = if rebar != 0 { win::find_child(rebar, 0, "MSTaskSwWClass") } else { 0 };
-    let mut taskbars = vec![Taskbar::new(main, tray, app_list, false, with_uia)];
+    let mut taskbars = vec![Taskbar::new(main, tray, app_list, false, with_uia, guest_classes)];
 
     for secondary in secondary_taskbars() {
         let tray = if is_windows11 {
@@ -158,7 +158,7 @@ pub fn discover(is_windows11: bool, with_uia: bool) -> Vec<Taskbar> {
             }
             worker = win::find_child(secondary, worker, "WorkerW");
         }
-        taskbars.push(Taskbar::new(secondary, tray, app_list, true, with_uia));
+        taskbars.push(Taskbar::new(secondary, tray, app_list, true, with_uia, guest_classes));
     }
     taskbars
 }
