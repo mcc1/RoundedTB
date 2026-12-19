@@ -26,6 +26,9 @@ pub struct Shared {
     /// We raised the taskbars to topmost for autohide and should repeat that
     /// on exit, like the C# version.
     pub autohide_side_effects: AtomicBool,
+    /// We made a monitor's work area the whole monitor ("maximised windows
+    /// under the taskbar") and have to give it back on exit.
+    pub work_area_extended: AtomicBool,
 }
 
 const TICK: Duration = Duration::from_millis(100);
@@ -133,6 +136,33 @@ impl Worker {
         self.shared.autohide_side_effects.store(now, Ordering::Relaxed);
     }
 
+    /// "Maximised windows under the taskbar": keep every monitor's work area
+    /// the whole monitor (Explorer puts its own back now and then), keep the
+    /// taskbar above maximised windows, and undo it all when switched off.
+    fn keep_work_areas(&mut self) {
+        if !self.settings.windows_under_taskbar {
+            if self.shared.work_area_extended.swap(false, Ordering::Relaxed) {
+                for tb in &self.taskbars {
+                    taskbar::restore_work_area(tb.hwnd);
+                }
+                info!("Work areas given back to Explorer");
+            }
+            return;
+        }
+        for (index, tb) in self.taskbars.iter().enumerate() {
+            if taskbar::extend_work_area(tb.hwnd) {
+                self.shared.work_area_extended.store(true, Ordering::Relaxed);
+                info!("Taskbar {index}: work area set to the whole monitor");
+            }
+            // Explorer drops the taskbar below a window that covers the whole
+            // monitor, taking it for a full-screen program. A maximised one is not.
+            if !win::is_topmost(tb.hwnd) && win::foreground_maximised_on_monitor_of(tb.hwnd) {
+                win::set_topmost(tb.hwnd);
+                info!("Taskbar {index}: raised back above a maximised window");
+            }
+        }
+    }
+
     fn tick(&mut self) {
         // Things that only need doing about once a second.
         self.infrequent += 1;
@@ -183,6 +213,8 @@ impl Worker {
             info!("Taskbars changed; looking them up again");
             self.rediscover();
         }
+
+        self.keep_work_areas();
 
         let settings = &self.settings;
         let now_ms = self.started.elapsed().as_millis() as u64;

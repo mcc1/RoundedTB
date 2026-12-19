@@ -102,6 +102,8 @@ pub struct Strings {
     pub wait_before_hiding: &'static str,
     pub fill_on_maximise: &'static str,
     pub fill_on_task_switch: &'static str,
+    pub windows_under_taskbar: &'static str,
+    pub windows_under_taskbar_hint: &'static str,
     pub segments_on_hover: &'static str,
     pub segments_on_hover_hint: &'static str,
     pub translucenttb: &'static str,
@@ -168,6 +170,8 @@ pub static EN: Strings = Strings {
     wait_before_hiding: "Wait before hiding",
     fill_on_maximise: "Full taskbar while a window is maximised",
     fill_on_task_switch: "Also while Alt+Tab / Win+Tab is open",
+    windows_under_taskbar: "Maximised windows go under the taskbar",
+    windows_under_taskbar_hint: "The taskbar floats over them; clicks outside its segments reach the window",
     segments_on_hover: "Show the tray and widgets only on hover",
     segments_on_hover_hint: "Dynamic mode. Win+F2 switches the tray segment on or off",
     translucenttb: "TranslucentTB integration",
@@ -233,6 +237,8 @@ pub static ZH_TW: Strings = Strings {
     wait_before_hiding: "離開多久後隱藏",
     fill_on_maximise: "有視窗最大化時顯示完整工作列",
     fill_on_task_switch: "Alt+Tab / Win+Tab 開啟時也是",
+    windows_under_taskbar: "最大化視窗延伸到工作列底下",
+    windows_under_taskbar_hint: "工作列浮在視窗上面, 區段以外的地方點得到底下的視窗",
     segments_on_hover: "滑鼠移上去才顯示系統匣與小工具",
     segments_on_hover_hint: "動態模式. Win+F2 可開關系統匣區段",
     translucenttb: "TranslucentTB 整合",
@@ -296,6 +302,7 @@ mod tests {
             s.load_error_hint, s.already_running, s.cannot_read_settings, s.fill_on_maximise,
             s.autohide_modes[1], s.core_exe_missing, s.clock_hint, s.startup_blocked,
             s.mode_split_hint, s.segments_on_hover, s.segments_on_hover_hint, s.guests_hint, s.guests_join_tray, s.guests_join_tray_hint, s.guests_joined_note,
+            s.windows_under_taskbar, s.windows_under_taskbar_hint,
         ];
         for text in all {
             assert!(!text.contains(['，', '。', '：', '；', '（', '）', '「', '」']), "{text}");

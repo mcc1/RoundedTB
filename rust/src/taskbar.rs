@@ -6,6 +6,7 @@ use std::time::Instant;
 use crate::autohide::{DynamicState, SimpleState};
 use crate::geometry::{self, Measured, Rect, RoundRect, Visible};
 use crate::settings::Settings;
+use crate::workarea;
 use crate::uia::AppListXaml;
 use crate::win;
 
@@ -221,11 +222,59 @@ pub fn reset_all(settings: &Settings) {
 /// "Fill on maximise": drop the region while a maximised window (or the task
 /// switcher, if enabled) is on this taskbar's monitor.
 pub fn should_be_filled(hwnd: isize, settings: &Settings) -> bool {
-    if !settings.fill_on_maximise {
+    // With windows under the taskbar a maximised window is the normal case,
+    // and the point is to keep the segments floating over it.
+    if !settings.fill_on_maximise || settings.windows_under_taskbar {
         return false;
     }
     if settings.fill_on_task_switch && win::task_switcher_open() {
         return true;
     }
     win::monitor_has_maximised_window(hwnd)
+}
+
+// ---- maximised windows under the taskbar ------------------------------------
+
+/// Makes the work area of this taskbar's monitor the whole monitor. True
+/// when it had to be changed (at the start, or after Explorer put its own
+/// work area back).
+pub fn extend_work_area(hwnd: isize) -> bool {
+    let Some((monitor, work)) = win::monitor_and_work_area(hwnd) else {
+        return false;
+    };
+    work != monitor && move_work_area(hwnd, work, monitor)
+}
+
+/// Gives this taskbar's monitor back the work area Explorer would give it.
+/// Leaves it alone unless it is still the whole monitor, as we left it.
+pub fn restore_work_area(hwnd: isize) -> bool {
+    let Some((monitor, work)) = win::monitor_and_work_area(hwnd) else {
+        return false;
+    };
+    let reserved = workarea::reserved_work_area(monitor, win::window_rect(hwnd));
+    work == monitor && reserved != monitor && move_work_area(hwnd, work, reserved)
+}
+
+/// Every taskbar that exists right now, without relying on discovery. Used on exit.
+pub fn restore_all_work_areas() {
+    let main = main_taskbar();
+    if main != 0 {
+        restore_work_area(main);
+    }
+    for secondary in secondary_taskbars() {
+        restore_work_area(secondary);
+    }
+}
+
+/// Sets the work area and takes the windows already maximised there along:
+/// Windows only sizes a window to the work area when it is maximised.
+fn move_work_area(hwnd: isize, from: Rect, to: Rect) -> bool {
+    let maximised = win::maximised_windows_on_monitor_of(hwnd);
+    if !win::set_work_area(to) {
+        return false;
+    }
+    for w in maximised {
+        win::move_window(w, workarea::follow_work_area(win::window_rect(w), from, to));
+    }
+    true
 }

@@ -10,3 +10,4 @@ pub mod os;
 pub mod package;
 pub mod settings;
 pub mod startup;
+pub mod workarea;

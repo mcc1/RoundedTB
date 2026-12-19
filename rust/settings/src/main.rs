@@ -139,6 +139,8 @@ fn push_text(ui: &SettingsWindow, t: &Strings) {
         wait_before_hiding: t.wait_before_hiding.into(),
         fill_on_maximise: t.fill_on_maximise.into(),
         fill_on_task_switch: t.fill_on_task_switch.into(),
+        windows_under_taskbar: t.windows_under_taskbar.into(),
+        windows_under_taskbar_hint: t.windows_under_taskbar_hint.into(),
         segments_on_hover: t.segments_on_hover.into(),
         segments_on_hover_hint: t.segments_on_hover_hint.into(),
         translucenttb: t.translucenttb.into(),
@@ -187,6 +189,7 @@ fn push(ui: &SettingsWindow, state: &mut State) {
     ui.set_hide_ms(s.hover_hide_delay_ms as f32);
     ui.set_fill_on_maximise(s.fill_on_maximise);
     ui.set_fill_on_task_switch(s.fill_on_task_switch);
+    ui.set_windows_under_taskbar(s.windows_under_taskbar);
     ui.set_segments_on_hover(s.show_segments_on_hover);
     ui.set_guests_join_tray(s.guests_join_tray);
     ui.set_translucenttb(s.composition_compat);
@@ -203,6 +206,7 @@ fn pull(ui: &SettingsWindow, state: &mut State) {
     s.hover_hide_delay_ms = ui.get_hide_ms().round() as i32;
     s.fill_on_maximise = ui.get_fill_on_maximise();
     s.fill_on_task_switch = ui.get_fill_on_task_switch();
+    s.windows_under_taskbar = ui.get_windows_under_taskbar();
     s.show_segments_on_hover = ui.get_segments_on_hover();
     s.guests_join_tray = ui.get_guests_join_tray();
     s.composition_compat = ui.get_translucenttb();

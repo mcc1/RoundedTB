@@ -26,7 +26,7 @@ use windows::Win32::UI::HiDpi::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONWARNING, MB_OK};
 
-use roundedtb::{autohide, config, geometry, settings};
+use roundedtb::{autohide, config, geometry, settings, workarea};
 use worker::Shared;
 
 const USAGE: &str = "\
@@ -77,6 +77,9 @@ pub fn shutdown(shared: &Shared, worker: Option<thread::JoinHandle<()>>) {
 
     let settings = shared.settings.lock().unwrap_or_else(|e| e.into_inner()).clone();
     taskbar::reset_all(&settings);
+    if shared.work_area_extended.load(Ordering::Relaxed) {
+        taskbar::restore_all_work_areas();
+    }
     if shared.autohide_side_effects.load(Ordering::Relaxed) {
         win::set_topmost(taskbar::main_taskbar());
         for secondary in taskbar::secondary_taskbars() {
@@ -165,6 +168,7 @@ fn main() {
         config_path,
         settings: Mutex::new(settings),
         autohide_side_effects: AtomicBool::new(false),
+        work_area_extended: AtomicBool::new(false),
     });
 
     let worker = {

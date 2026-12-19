@@ -10,8 +10,8 @@ use windows::Win32::Foundation::{
 };
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows::Win32::Graphics::Gdi::{
-    CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, GetRegionData, GetWindowRgn,
-    MonitorFromWindow, SetWindowRgn, HRGN, MONITOR_DEFAULTTONEAREST, RGNDATA, RGNDATAHEADER, RGN_ERROR, RGN_OR,
+    CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, GetMonitorInfoW, GetRegionData, GetWindowRgn,
+    MonitorFromWindow, SetWindowRgn, HRGN, MONITORINFO, MONITOR_DEFAULTTONEAREST, RGNDATA, RGNDATAHEADER, RGN_ERROR, RGN_OR,
 };
 use windows::Win32::System::Registry::{
     RegGetValueW, HKEY, HKEY_CURRENT_USER, RRF_RT_REG_DWORD,
@@ -22,10 +22,11 @@ use windows::Win32::UI::Shell::{SHAppBarMessage, ABM_SETSTATE, ABS_ALWAYSONTOP, 
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, FindWindowExW, FindWindowW, GetClassNameW, GetCursorPos, GetForegroundWindow,
     GetLayeredWindowAttributes, GetWindowLongPtrW, GetWindowPlacement, GetWindowRect,
-    IsWindow, IsWindowVisible, RegisterWindowMessageW, SendMessageTimeoutW,
-    SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, WindowFromPoint,
-    GWL_EXSTYLE, HWND_TOPMOST, LWA_ALPHA, SMTO_ABORTIFHUNG, SWP_NOMOVE, SWP_NOSIZE,
-    SW_SHOWMAXIMIZED, WINDOWPLACEMENT, WS_EX_LAYERED, WS_EX_TRANSPARENT,
+    IsWindow, IsWindowVisible, IsZoomed, RegisterWindowMessageW, SendMessageTimeoutW,
+    SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, SystemParametersInfoW, WindowFromPoint,
+    GWL_EXSTYLE, HWND_TOPMOST, LWA_ALPHA, SMTO_ABORTIFHUNG, SPI_SETWORKAREA, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SW_SHOWMAXIMIZED, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+    WINDOWPLACEMENT, WS_EX_LAYERED, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
 };
 
 use crate::geometry::{Rect, RoundRect};
@@ -274,31 +275,98 @@ pub fn task_switcher_open() -> bool {
     !top.0.is_null() && class_name(top.0 as isize) == "XamlExplorerHostIslandWindow"
 }
 
+/// Visible, uncloaked, maximised top-level windows on the same monitor as `taskbar`.
+pub fn maximised_windows_on_monitor_of(taskbar: isize) -> Vec<isize> {
+    let monitor = unsafe { MonitorFromWindow(hwnd(taskbar), MONITOR_DEFAULTTONEAREST) };
+    top_level_windows()
+        .into_iter()
+        .filter(|&w| unsafe {
+            if !IsWindowVisible(hwnd(w)).as_bool() {
+                return false;
+            }
+            if MonitorFromWindow(hwnd(w), MONITOR_DEFAULTTONEAREST) != monitor {
+                return false;
+            }
+            let mut cloaked = 0u32;
+            let _ = DwmGetWindowAttribute(
+                hwnd(w),
+                DWMWA_CLOAKED,
+                &mut cloaked as *mut u32 as *mut c_void,
+                4,
+            );
+            if cloaked != 0 {
+                return false;
+            }
+            let mut placement =
+                WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+            let _ = GetWindowPlacement(hwnd(w), &mut placement);
+            placement.showCmd == SW_SHOWMAXIMIZED.0 as u32
+        })
+        .collect()
+}
+
 /// A visible, uncloaked, maximised window sits on the same monitor as `taskbar`.
 pub fn monitor_has_maximised_window(taskbar: isize) -> bool {
-    let monitor = unsafe { MonitorFromWindow(hwnd(taskbar), MONITOR_DEFAULTTONEAREST) };
-    top_level_windows().into_iter().any(|w| unsafe {
-        if !IsWindowVisible(hwnd(w)).as_bool() {
-            return false;
-        }
-        if MonitorFromWindow(hwnd(w), MONITOR_DEFAULTTONEAREST) != monitor {
-            return false;
-        }
-        let mut cloaked = 0u32;
-        let _ = DwmGetWindowAttribute(
-            hwnd(w),
-            DWMWA_CLOAKED,
-            &mut cloaked as *mut u32 as *mut c_void,
-            4,
+    !maximised_windows_on_monitor_of(taskbar).is_empty()
+}
+
+// ---- work area ----------------------------------------------------------------
+
+/// The whole monitor and its work area, for the monitor `h` is on.
+pub fn monitor_and_work_area(h: isize) -> Option<(Rect, Rect)> {
+    let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    let ok = unsafe {
+        let monitor = MonitorFromWindow(hwnd(h), MONITOR_DEFAULTTONEAREST);
+        GetMonitorInfoW(monitor, &mut info).as_bool()
+    };
+    let r = |r: RECT| Rect::new(r.left, r.top, r.right, r.bottom);
+    ok.then(|| (r(info.rcMonitor), r(info.rcWork)))
+}
+
+/// Sets the work area of the monitor `area` is on. No WM_SETTINGCHANGE is
+/// sent: Explorer answers that message by putting its own work area back.
+pub fn set_work_area(area: Rect) -> bool {
+    let mut r = RECT { left: area.left, top: area.top, right: area.right, bottom: area.bottom };
+    unsafe {
+        SystemParametersInfoW(
+            SPI_SETWORKAREA,
+            0,
+            Some(&mut r as *mut RECT as *mut c_void),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+        .is_ok()
+    }
+}
+
+/// Moves and sizes a window without activating it or changing its z-order.
+pub fn move_window(h: isize, r: Rect) {
+    unsafe {
+        let _ = SetWindowPos(
+            hwnd(h),
+            None,
+            r.left,
+            r.top,
+            r.width(),
+            r.height(),
+            SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE,
         );
-        if cloaked != 0 {
-            return false;
-        }
-        let mut placement =
-            WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
-        let _ = GetWindowPlacement(hwnd(w), &mut placement);
-        placement.showCmd == SW_SHOWMAXIMIZED.0 as u32
-    })
+    }
+}
+
+pub fn is_topmost(h: isize) -> bool {
+    let style = unsafe { GetWindowLongPtrW(hwnd(h), GWL_EXSTYLE) } as u32;
+    style & WS_EX_TOPMOST.0 != 0
+}
+
+/// The foreground window is maximised and on the same monitor as `taskbar`.
+pub fn foreground_maximised_on_monitor_of(taskbar: isize) -> bool {
+    unsafe {
+        let fg = GetForegroundWindow();
+        !fg.0.is_null()
+            && IsZoomed(fg).as_bool()
+            && MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST)
+                == MonitorFromWindow(hwnd(taskbar), MONITOR_DEFAULTTONEAREST)
+    }
 }
 
 // ---- appbar / z-order -------------------------------------------------------

@@ -152,6 +152,22 @@ pub fn report(config_path: &Path) -> (String, bool) {
             m.scale
         );
         let _ = writeln!(out, "  taskbar  {}", rect_text(&m.taskbar));
+        if let Some((monitor, work)) = win::monitor_and_work_area(tb.hwnd) {
+            let reserved = roundedtb::workarea::reserved_work_area(monitor, m.taskbar);
+            let state = if work == monitor && reserved != monitor {
+                "whole monitor: maximised windows go under the taskbar"
+            } else if work == reserved {
+                "what Explorer reserves"
+            } else {
+                "set by something else"
+            };
+            let _ = writeln!(
+                out,
+                "  work area {}  ({state}; option {} in the settings)",
+                rect_text(&work),
+                if settings.windows_under_taskbar { "on" } else { "off" }
+            );
+        }
         let _ = writeln!(
             out,
             "  app list {}  (source: {})",

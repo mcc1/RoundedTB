@@ -34,6 +34,8 @@ export struct Tr {
     wait-before-hiding: string,
     fill-on-maximise: string,
     fill-on-task-switch: string,
+    windows-under-taskbar: string,
+    windows-under-taskbar-hint: string,
     segments-on-hover: string,
     segments-on-hover-hint: string,
     translucenttb: string,
@@ -206,6 +208,7 @@ export component SettingsWindow inherits Window {
     in-out property <float> hide-ms;
     in-out property <bool> fill-on-maximise;
     in-out property <bool> fill-on-task-switch;
+    in-out property <bool> windows-under-taskbar;
     in-out property <bool> segments-on-hover;
     in-out property <bool> translucenttb;
     in-out property <bool> run-at-startup;
@@ -373,14 +376,21 @@ export component SettingsWindow inherits Window {
                     }
                     Card {
                         Row {
+                            label: root.t.windows-under-taskbar;
+                            hint: root.t.windows-under-taskbar-hint;
+                            Mid { Switch { checked <=> root.windows-under-taskbar; toggled => { root.edited(); } } }
+                        }
+                        Divider { }
+                        Row {
                             label: root.t.fill-on-maximise;
-                            Mid { Switch { checked <=> root.fill-on-maximise; toggled => { root.edited(); } } }
+                            enabled: !root.windows-under-taskbar;
+                            Mid { Switch { enabled: !root.windows-under-taskbar; checked <=> root.fill-on-maximise; toggled => { root.edited(); } } }
                         }
                         Divider { }
                         Row {
                             label: root.t.fill-on-task-switch;
-                            enabled: root.fill-on-maximise;
-                            Mid { Switch { enabled: root.fill-on-maximise; checked <=> root.fill-on-task-switch; toggled => { root.edited(); } } }
+                            enabled: root.fill-on-maximise && !root.windows-under-taskbar;
+                            Mid { Switch { enabled: root.fill-on-maximise && !root.windows-under-taskbar; checked <=> root.fill-on-task-switch; toggled => { root.edited(); } } }
                         }
                     }
                     Card {

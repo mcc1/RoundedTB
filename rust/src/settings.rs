@@ -84,6 +84,9 @@ pub struct Settings {
     pub layout_revision: i32,
     pub fill_on_maximise: bool,
     pub fill_on_task_switch: bool,
+    /// Maximised windows fill the whole monitor and the taskbar floats over
+    /// them (the work area is the whole monitor). Overrides `FillOnMaximise`.
+    pub windows_under_taskbar: bool,
     /// Dynamic mode: the tray and the widgets only show while the cursor is
     /// over them, whatever `ShowTray` / `ShowWidgets` say.
     pub show_segments_on_hover: bool,
@@ -139,6 +142,7 @@ impl Settings {
             layout_revision: LAYOUT_REVISION,
             fill_on_maximise: true,
             fill_on_task_switch: is_windows11,
+            windows_under_taskbar: false,
             show_segments_on_hover: false,
             auto_hide: 0,
             hover_reveal_delay_ms: 1000,
