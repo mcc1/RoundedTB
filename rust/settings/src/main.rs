@@ -326,13 +326,25 @@ fn screenshot_then_quit(ui: &SettingsWindow) {
 
 fn main() -> Result<(), slint::PlatformError> {
     let mut config_path = config::default_path();
+    let mut owner = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         if arg == "--config" {
             if let Some(path) = args.next() {
                 config_path = PathBuf::from(path);
             }
+        } else if arg == "--owner" {
+            // The tray program that opened this window: close with it.
+            owner = args.next().and_then(|pid| pid.parse().ok()).and_then(roundedtb::os::Watched::open);
         }
+    }
+    let owner_watch = slint::Timer::default();
+    if let Some(owner) = owner {
+        owner_watch.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(500), move || {
+            if owner.has_exited() {
+                let _ = slint::quit_event_loop();
+            }
+        });
     }
 
     let ui = SettingsWindow::new()?;

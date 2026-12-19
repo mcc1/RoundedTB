@@ -137,7 +137,14 @@ fn open_settings_window(config: &std::path::Path) {
         open_in_notepad(config);
         return;
     };
-    let started = std::process::Command::new(&exe).arg("--config").arg(config).spawn();
+    // `--owner`: the window closes when this program exits, so nothing of
+    // the package keeps running after "Exit" (an update cannot install then).
+    let started = std::process::Command::new(&exe)
+        .arg("--config")
+        .arg(config)
+        .arg("--owner")
+        .arg(std::process::id().to_string())
+        .spawn();
     if let Err(e) = started {
         crate::warn!("Could not start {}: {e}", exe.display());
         open_in_notepad(config);
