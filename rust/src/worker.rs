@@ -154,6 +154,7 @@ impl Worker {
                 self.shared.work_area_extended.store(true, Ordering::Relaxed);
                 info!("Taskbar {index}: work area set to the whole monitor");
             }
+            taskbar::stretch_snapped_windows(tb.hwnd);
             // Explorer drops the taskbar below a window that covers the whole
             // monitor, taking it for a full-screen program. A maximised one is not.
             if !win::is_topmost(tb.hwnd) && win::foreground_maximised_on_monitor_of(tb.hwnd) {

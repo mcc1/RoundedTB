@@ -8,7 +8,7 @@ use windows::Win32::Foundation::{
     CloseHandle, COLORREF, ERROR_ALREADY_EXISTS, ERROR_SUCCESS, GetLastError, HANDLE, HWND, LPARAM,
     POINT, RECT, WPARAM,
 };
-use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS};
 use windows::Win32::Graphics::Gdi::{
     CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, GetMonitorInfoW, GetRegionData, GetWindowRgn,
     MonitorFromWindow, SetWindowRgn, HRGN, MONITORINFO, MONITOR_DEFAULTTONEAREST, RGNDATA, RGNDATAHEADER, RGN_ERROR, RGN_OR,
@@ -22,7 +22,7 @@ use windows::Win32::UI::Shell::{SHAppBarMessage, ABM_SETSTATE, ABS_ALWAYSONTOP, 
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, FindWindowExW, FindWindowW, GetClassNameW, GetCursorPos, GetForegroundWindow,
     GetLayeredWindowAttributes, GetWindowLongPtrW, GetWindowPlacement, GetWindowRect,
-    IsWindow, IsWindowVisible, IsZoomed, RegisterWindowMessageW, SendMessageTimeoutW,
+    IsWindow, IsWindowArranged, IsWindowVisible, IsZoomed, RegisterWindowMessageW, SendMessageTimeoutW,
     SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, SystemParametersInfoW, WindowFromPoint,
     GWL_EXSTYLE, HWND_TOPMOST, LWA_ALPHA, SMTO_ABORTIFHUNG, SPI_SETWORKAREA, SWP_NOACTIVATE, SWP_NOMOVE,
     SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SW_SHOWMAXIMIZED, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
@@ -301,6 +301,40 @@ pub fn maximised_windows_on_monitor_of(taskbar: isize) -> Vec<isize> {
                 WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
             let _ = GetWindowPlacement(hwnd(w), &mut placement);
             placement.showCmd == SW_SHOWMAXIMIZED.0 as u32
+        })
+        .collect()
+}
+
+/// Visible, uncloaked windows on the same monitor as `taskbar` that Snap
+/// arranged (and are not maximised), with their window rect and the
+/// visible frame inside it.
+pub fn snapped_windows_on_monitor_of(taskbar: isize) -> Vec<(isize, Rect, Rect)> {
+    let monitor = unsafe { MonitorFromWindow(hwnd(taskbar), MONITOR_DEFAULTTONEAREST) };
+    top_level_windows()
+        .into_iter()
+        .filter_map(|w| unsafe {
+            let h = hwnd(w);
+            if !IsWindowVisible(h).as_bool() || IsZoomed(h).as_bool() || !IsWindowArranged(h).as_bool() {
+                return None;
+            }
+            if MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) != monitor {
+                return None;
+            }
+            let mut cloaked = 0u32;
+            let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut u32 as *mut c_void, 4);
+            if cloaked != 0 {
+                return None;
+            }
+            let mut frame = RECT::default();
+            DwmGetWindowAttribute(
+                h,
+                DWMWA_EXTENDED_FRAME_BOUNDS,
+                &mut frame as *mut RECT as *mut c_void,
+                size_of::<RECT>() as u32,
+            )
+            .ok()?;
+            let frame = Rect::new(frame.left, frame.top, frame.right, frame.bottom);
+            Some((w, window_rect(w), frame))
         })
         .collect()
 }

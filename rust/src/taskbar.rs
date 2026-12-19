@@ -245,6 +245,31 @@ pub fn extend_work_area(hwnd: isize) -> bool {
     work != monitor && move_work_area(hwnd, work, monitor)
 }
 
+/// Snap sizes windows to the room Explorer reserves for the taskbar, which
+/// the work area does not change. Stretches windows snapped against the
+/// taskbar to the monitor edge, as a maximised window is. Returns how many.
+pub fn stretch_snapped_windows(hwnd: isize) -> usize {
+    let Some((monitor, _)) = win::monitor_and_work_area(hwnd) else {
+        return 0;
+    };
+    let reserved = workarea::reserved_work_area(monitor, win::window_rect(hwnd));
+    snap_follow(hwnd, reserved, monitor)
+}
+
+fn snap_follow(hwnd: isize, from: Rect, to: Rect) -> usize {
+    if from == to {
+        return 0;
+    }
+    let mut moved = 0;
+    for (w, window, frame) in win::snapped_windows_on_monitor_of(hwnd) {
+        if let Some(target) = workarea::follow_snap(window, frame, from, to) {
+            win::move_window(w, target);
+            moved += 1;
+        }
+    }
+    moved
+}
+
 /// Gives this taskbar's monitor back the work area Explorer would give it.
 /// Leaves it alone unless it is still the whole monitor, as we left it.
 pub fn restore_work_area(hwnd: isize) -> bool {
@@ -252,7 +277,11 @@ pub fn restore_work_area(hwnd: isize) -> bool {
         return false;
     };
     let reserved = workarea::reserved_work_area(monitor, win::window_rect(hwnd));
-    work == monitor && reserved != monitor && move_work_area(hwnd, work, reserved)
+    if work != monitor || reserved == monitor {
+        return false;
+    }
+    snap_follow(hwnd, monitor, reserved);
+    move_work_area(hwnd, work, reserved)
 }
 
 /// Every taskbar that exists right now, without relying on discovery. Used on exit.

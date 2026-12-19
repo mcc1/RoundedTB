@@ -52,6 +52,38 @@ pub fn follow_work_area(window: Rect, from: Rect, to: Rect) -> Rect {
     )
 }
 
+/// How far a snapped window's visible edge may sit from the work area's edge
+/// and still count as touching it (Snap leaves it a pixel off at times).
+const SNAP_TOLERANCE: i32 = 1;
+
+/// Snap (Win+arrow, Snap layouts, dragging to an edge) sizes windows to the
+/// room Explorer reserves, not to the work area. For a snapped window whose
+/// visible frame touches an edge of `from` where `from` and `to` differ,
+/// returns its window rect with that edge moved by as much as the area
+/// edge moves. `None` when it touches no such edge.
+pub fn follow_snap(window: Rect, frame: Rect, from: Rect, to: Rect) -> Option<Rect> {
+    let touches = |a: i32, b: i32| (a - b).abs() <= SNAP_TOLERANCE;
+    let mut moved = window;
+    let mut any = false;
+    if from.bottom != to.bottom && touches(frame.bottom, from.bottom) {
+        moved.bottom += to.bottom - frame.bottom;
+        any = true;
+    }
+    if from.top != to.top && touches(frame.top, from.top) {
+        moved.top += to.top - frame.top;
+        any = true;
+    }
+    if from.left != to.left && touches(frame.left, from.left) {
+        moved.left += to.left - frame.left;
+        any = true;
+    }
+    if from.right != to.right && touches(frame.right, from.right) {
+        moved.right += to.right - frame.right;
+        any = true;
+    }
+    any.then_some(moved)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -92,5 +124,44 @@ mod tests {
         let grown = follow_work_area(maximised, reserved, full);
         assert_eq!(grown, Rect::new(-1928, -8, 8, 1088));
         assert_eq!(follow_work_area(grown, full, reserved), maximised);
+    }
+
+    #[test]
+    fn a_window_snapped_to_the_bottom_grows_to_the_monitor_edge() {
+        let reserved = Rect::new(0, 0, 5120, 1392);
+        // Window rect with the invisible resize border around the visible frame.
+        let window = Rect::new(-7, 0, 2567, 1399);
+        let frame = Rect::new(0, 0, 2560, 1392);
+        assert_eq!(follow_snap(window, frame, reserved, MONITOR), Some(Rect::new(-7, 0, 2567, 1447)));
+    }
+
+    #[test]
+    fn snap_one_pixel_short_still_counts() {
+        let reserved = Rect::new(5120, 0, 7040, 1032);
+        let monitor = Rect::new(5120, 0, 7040, 1080);
+        let frame = Rect::new(5120, 0, 6080, 1033);
+        let window = Rect::new(5113, 0, 6087, 1040);
+        assert_eq!(follow_snap(window, frame, reserved, monitor), Some(Rect::new(5113, 0, 6087, 1087)));
+    }
+
+    #[test]
+    fn a_window_snapped_to_the_top_half_is_left_alone() {
+        let reserved = Rect::new(0, 0, 5120, 1392);
+        let frame = Rect::new(0, 0, 2560, 696);
+        assert_eq!(follow_snap(Rect::new(-7, 0, 2567, 703), frame, reserved, MONITOR), None);
+    }
+
+    #[test]
+    fn turning_it_off_shrinks_the_window_back() {
+        let reserved = Rect::new(0, 0, 5120, 1392);
+        let window = Rect::new(-7, 0, 2567, 1447);
+        let frame = Rect::new(0, 0, 2560, 1440);
+        assert_eq!(follow_snap(window, frame, MONITOR, reserved), Some(Rect::new(-7, 0, 2567, 1399)));
+    }
+
+    #[test]
+    fn nothing_moves_when_explorer_reserves_nothing() {
+        let frame = Rect::new(0, 0, 2560, 1440);
+        assert_eq!(follow_snap(Rect::new(-7, 0, 2567, 1447), frame, MONITOR, MONITOR), None);
     }
 }
