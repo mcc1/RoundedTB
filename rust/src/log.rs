@@ -9,7 +9,8 @@ use windows::Win32::System::SystemInformation::GetLocalTime;
 
 static LOG: Mutex<Option<File>> = Mutex::new(None);
 
-/// Keep the file from growing without bound: start over past this size.
+/// Keep the file from growing without bound: past this size it becomes
+/// `roundedtb-rs.log.old` (replacing an older one) and a new one starts.
 const MAX_BYTES: u64 = 1024 * 1024;
 
 pub fn path() -> PathBuf {
@@ -22,16 +23,26 @@ pub fn init() {
     if let Some(dir) = path.parent() {
         let _ = fs::create_dir_all(dir);
     }
-    let too_big = fs::metadata(&path).map(|m| m.len() > MAX_BYTES).unwrap_or(false);
-    let file = OpenOptions::new().create(true).append(!too_big).write(true).truncate(too_big).open(&path);
-    if let Ok(file) = file {
-        *LOG.lock().unwrap_or_else(|e| e.into_inner()) = Some(file);
+    *LOG.lock().unwrap_or_else(|e| e.into_inner()) = open(&path);
+}
+
+/// Opens the log for appending, first moving it to `.log.old` (replacing an
+/// older one) when it is past the size limit, rather than wiping it: the old
+/// part is what shows what happened before a restart.
+fn open(path: &std::path::Path) -> Option<File> {
+    if fs::metadata(path).map(|m| m.len() > MAX_BYTES).unwrap_or(false) {
+        let _ = fs::rename(path, path.with_extension("log.old"));
     }
+    OpenOptions::new().create(true).append(true).open(path).ok()
 }
 
 pub fn write(level: &str, message: std::fmt::Arguments) {
     let t = unsafe { GetLocalTime() };
     let mut guard = LOG.lock().unwrap_or_else(|e| e.into_inner());
+    if guard.as_ref().and_then(|f| f.metadata().ok()).is_some_and(|m| m.len() > MAX_BYTES) {
+        *guard = None; // close it so it can be renamed
+        *guard = open(&path());
+    }
     if let Some(file) = guard.as_mut() {
         let _ = writeln!(
             file,

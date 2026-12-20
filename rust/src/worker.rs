@@ -10,6 +10,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
 
+use roundedtb::backoff::Backoff;
+
 use crate::autohide::{self, Fade};
 use crate::geometry::{self, Visible};
 use crate::settings::{Settings, AUTOHIDE_SHOW_ON_DESKTOP};
@@ -43,6 +45,16 @@ struct Worker {
     heartbeat: u32,
     config_modified: Option<SystemTime>,
     last_any_autohide: Option<bool>,
+    /// Per taskbar: backs off when Explorer undoes a correction as fast as
+    /// it is made (see `keep_work_areas`).
+    fights: Vec<Fights>,
+}
+
+#[derive(Default)]
+struct Fights {
+    work_area: Backoff,
+    snapped: Backoff,
+    topmost: Backoff,
 }
 
 pub fn run(shared: Arc<Shared>) {
@@ -59,6 +71,7 @@ pub fn run(shared: Arc<Shared>) {
         infrequent: 0,
         heartbeat: 0,
         last_any_autohide: None,
+        fights: Vec::new(),
     };
     worker.settings.ttb_running = win::translucenttb_running();
     worker.rediscover();
@@ -88,6 +101,7 @@ pub fn run(shared: Arc<Shared>) {
 impl Worker {
     fn rediscover(&mut self) {
         self.taskbars = taskbar::discover(self.settings.is_windows11, true, &self.settings.guest_window_classes);
+        self.fights.clear();
         for tb in &self.taskbars {
             win::ensure_layered(tb.hwnd);
         }
@@ -149,17 +163,27 @@ impl Worker {
             }
             return;
         }
-        for (index, tb) in self.taskbars.iter().enumerate() {
-            if taskbar::extend_work_area(tb.hwnd) {
+        self.fights.resize_with(self.taskbars.len(), Fights::default);
+        let now = Instant::now();
+        for (index, (tb, fights)) in self.taskbars.iter().zip(self.fights.iter_mut()).enumerate() {
+            if fights.work_area.allowed(now) && taskbar::extend_work_area(tb.hwnd) {
                 self.shared.work_area_extended.store(true, Ordering::Relaxed);
                 info!("Taskbar {index}: work area set to the whole monitor");
+                if fights.work_area.record(now) {
+                    warn!("Taskbar {index}: Explorer keeps putting its work area back; leaving it alone for a minute");
+                }
             }
-            taskbar::stretch_snapped_windows(tb.hwnd);
+            if fights.snapped.allowed(now) && taskbar::stretch_snapped_windows(tb.hwnd) > 0 && fights.snapped.record(now) {
+                warn!("Taskbar {index}: snapped windows keep moving back; leaving them alone for a minute");
+            }
             // Explorer drops the taskbar below a window that covers the whole
             // monitor, taking it for a full-screen program. A maximised one is not.
-            if !win::is_topmost(tb.hwnd) && win::foreground_maximised_on_monitor_of(tb.hwnd) {
+            if fights.topmost.allowed(now) && !win::is_topmost(tb.hwnd) && win::foreground_maximised_on_monitor_of(tb.hwnd) {
                 win::set_topmost(tb.hwnd);
                 info!("Taskbar {index}: raised back above a maximised window");
+                if fights.topmost.record(now) {
+                    warn!("Taskbar {index}: Explorer keeps dropping the taskbar; leaving it alone for a minute");
+                }
             }
         }
     }

@@ -3,6 +3,7 @@
 //! the pure region / autohide maths.
 
 pub mod autohide;
+pub mod backoff;
 pub mod config;
 pub mod geometry;
 pub mod i18n;
